@@ -3,6 +3,12 @@
 This is the reference for how Nukkad is built and how new code must be written.
 If a change needs to break a rule here, write an ADR in `docs/adr/` first.
 
+Stage 2 (Dec 2026) decisions that change this document are in ADRs 0003–0010. Target-state documents:
+`DATABASE_SCHEMA.md`, `ER_DIAGRAM.md`, `API_SPECIFICATION.md`, `SECURITY.md`, `SEO_STRATEGY.md`,
+`MONETISATION.md`, `IMAGE_STORAGE.md`, `INFRASTRUCTURE.md`, `COST_ESTIMATION.md`, `DEPLOYMENT.md`.
+Payments: store sales go to sellers, not through Nukkad's account (ADR 0004); the Razorpay Payment Links
+flow described below is being replaced.
+
 ## 1. Shape of the system
 
 ```
@@ -127,13 +133,13 @@ Planned: `ai` (listing generation), `media` (uploads), `analytics`, `admin`.
 
 ## 7. Scaling path
 
-| Trigger                                    | Change                                                                       | Where it plugs in             |
-| ------------------------------------------ | ---------------------------------------------------------------------------- | ----------------------------- |
-| Checkout abuse or spam                     | Per-IP rate limit (Upstash Redis)                                            | `orders/actions.ts`           |
-| Need automatic order messages              | WhatsApp Cloud API `Messenger` adapter                                       | `modules/messaging`           |
-| Slow side effects in requests              | `domain_events` outbox table + queue worker (Inngest / Supabase Queues)      | `modules/*/service.ts`        |
-| Read load on Postgres                      | Supabase read replica; public reads already cached at the edge               | `lib/supabase/public.ts`      |
-| Discovery and search                       | Postgres full-text first, then Typesense/Meilisearch                         | new `search` module           |
-| Native seller app                          | Flutter app calling the same Supabase RLS + a thin REST layer (`app/api/v1`) | reuses `modules/*/service.ts` |
-| A module needs its own scaling             | Extract it behind its existing public functions                              | module boundary               |
-| Multiple stores per seller, staff accounts | `store_members` table; RLS switches from `owner_id` to membership            | `owns_store()`                |
+| Trigger                                    | Change                                                                         | Where it plugs in             |
+| ------------------------------------------ | ------------------------------------------------------------------------------ | ----------------------------- |
+| Checkout abuse or spam                     | Per-IP rate limit (Upstash Redis)                                              | `orders/actions.ts`           |
+| Need automatic order messages              | WhatsApp Cloud API `Messenger` adapter                                         | `modules/messaging`           |
+| Slow side effects in requests              | `domain_events` outbox table + queue worker (Inngest / Supabase Queues)        | `modules/*/service.ts`        |
+| Read load on Postgres                      | Supabase read replica; public reads already cached at the edge                 | `lib/supabase/public.ts`      |
+| Discovery and search                       | Postgres full-text first, then Typesense/Meilisearch                           | new `search` module           |
+| Native seller app                          | React Native + Expo app calling `/api/v1` (ADR 0005, seller-only per ADR 0010) | reuses `modules/*/service.ts` |
+| A module needs its own scaling             | Extract it behind its existing public functions                                | module boundary               |
+| Multiple stores per seller, staff accounts | `store_members` table; RLS switches from `owner_id` to membership (Stage 3)    | `is_store_member()`           |
