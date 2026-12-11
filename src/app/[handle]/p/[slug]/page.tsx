@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { formatINR } from "@/lib/money";
@@ -7,8 +6,11 @@ import { catalogImageUrl } from "@/lib/storage";
 import { AddToCartButton } from "@/modules/orders/components/add-to-cart-button";
 import { CartProvider } from "@/modules/orders/components/cart";
 import { CheckoutBar } from "@/modules/orders/components/checkout-bar";
+import { ProductVisual } from "@/modules/products/components/product-visual";
 import { getPublicProduct } from "@/modules/products/queries";
+import { StoreBackLink } from "@/modules/stores/components/store-header";
 import { getPublicStore } from "@/modules/stores/queries";
+import { storeCategory } from "@/modules/stores/schemas";
 
 type Props = PageProps<"/[handle]/p/[slug]">;
 
@@ -48,38 +50,56 @@ async function Product({ params }: { params: Props["params"] }) {
   const data = await load(params);
   if (!data) notFound();
   const { store, product } = data;
+  const off =
+    product.compareAtPaise && product.compareAtPaise > product.pricePaise
+      ? Math.round(((product.compareAtPaise - product.pricePaise) / product.compareAtPaise) * 100)
+      : 0;
 
   return (
     <CartProvider storeHandle={store.handle}>
-      <main className="mx-auto w-full max-w-3xl flex-1 px-5 pt-6 pb-32">
-        <Link href={`/${store.handle}`} className="text-brand text-sm">
-          ← {store.name}
-        </Link>
+      <main className="mx-auto w-full max-w-3xl flex-1 px-4 pt-4 pb-32 sm:px-6">
+        <StoreBackLink store={store} />
         <div className="mt-4 grid gap-6 sm:grid-cols-2">
-          {product.imagePaths[0] ? (
-            // eslint-disable-next-line @next/next/no-img-element -- Supabase renders resized images
-            <img
-              src={catalogImageUrl(product.imagePaths[0], 900)}
-              alt={product.name}
-              className="rounded-card aspect-square w-full object-cover"
-            />
-          ) : (
-            <div className="rounded-card flex aspect-square items-center justify-center bg-white text-5xl" aria-hidden>
-              🛍️
-            </div>
-          )}
+          <ProductVisual
+            name={product.name}
+            imagePath={product.imagePaths[0]}
+            width={900}
+            fallbackEmoji={storeCategory(store.category).emoji}
+            className="aspect-square w-full rounded-3xl"
+            emojiClassName="text-8xl"
+          />
           <div>
-            <h1 className="text-2xl font-bold">{product.name}</h1>
-            <p className="mt-2 text-xl font-bold">{formatINR(product.pricePaise)}</p>
-            {product.description && <p className="text-ink-soft mt-4 whitespace-pre-line">{product.description}</p>}
+            {product.section && (
+              <p className="text-brand text-sm font-bold tracking-wide uppercase">{product.section}</p>
+            )}
+            <h1 className="mt-1 text-3xl leading-tight font-bold">{product.name}</h1>
+            <div className="mt-3 flex flex-wrap items-baseline gap-3">
+              <span className="text-3xl font-bold">{formatINR(product.pricePaise)}</span>
+              {off > 0 && (
+                <>
+                  <span className="text-ink-soft text-lg line-through">{formatINR(product.compareAtPaise!)}</span>
+                  <span className="bg-danger rounded-full px-2.5 py-0.5 text-sm font-bold text-white">{off}% OFF</span>
+                </>
+              )}
+            </div>
+            {product.description && (
+              <p className="text-ink-soft mt-4 text-lg whitespace-pre-line">{product.description}</p>
+            )}
             <div className="mt-6">
               <AddToCartButton
                 productId={product.id}
                 name={product.name}
                 pricePaise={product.pricePaise}
                 disabled={!product.inStock}
+                block
               />
             </div>
+            <ul className="text-ink-soft mt-6 space-y-2 text-[15px]">
+              <li>💬 You order on WhatsApp. No app or login needed.</li>
+              <li>
+                📍 Sold by {store.name}, {store.city}
+              </li>
+            </ul>
           </div>
         </div>
         <CheckoutBar storeHandle={store.handle} acceptingOrders={store.isAcceptingOrders} />

@@ -13,9 +13,10 @@ export type PublicProduct = {
   compareAtPaise: number | null;
   imagePaths: string[];
   inStock: boolean;
+  section: string | null;
 };
 
-const columns = "id, slug, name, description, price_paise, compare_at_paise, image_paths, stock";
+const columns = "id, slug, name, description, price_paise, compare_at_paise, image_paths, stock, section";
 
 type Row = {
   id: string;
@@ -26,6 +27,7 @@ type Row = {
   compare_at_paise: number | null;
   image_paths: string[];
   stock: number | null;
+  section: string | null;
 };
 
 const toPublic = (p: Row): PublicProduct => ({
@@ -37,6 +39,7 @@ const toPublic = (p: Row): PublicProduct => ({
   compareAtPaise: p.compare_at_paise,
   imagePaths: p.image_paths,
   inStock: p.stock === null || p.stock > 0,
+  section: p.section,
 });
 
 /** Visible products of a store, cached with the store's tag. */

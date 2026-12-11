@@ -41,6 +41,7 @@ type ProductRow = Timestamps & {
   is_visible: boolean;
   stock: number | null;
   position: number;
+  section: string | null;
 };
 
 type CustomerRow = Timestamps & {
@@ -166,6 +167,13 @@ export type Database = {
             columns: ["order_id"];
             isOneToOne: false;
             referencedRelation: "orders";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "order_items_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "products";
             referencedColumns: ["id"];
           },
         ]

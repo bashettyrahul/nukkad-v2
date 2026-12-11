@@ -33,7 +33,10 @@ export async function createProduct(_prev: FormState, formData: FormData): Promi
       name: parsed.data.name,
       description: parsed.data.description || null,
       price_paise: parsed.data.price,
+      compare_at_paise: parsed.data.compareAt,
+      is_visible: parsed.data.visible,
       stock: parsed.data.stock,
+      section: parsed.data.section,
       image_paths: imagePaths,
     });
     if (!error) {
@@ -53,6 +56,21 @@ export async function setProductVisibility(productId: string, visible: boolean) 
   const { error } = await supabase
     .from("products")
     .update({ is_visible: visible })
+    .eq("id", productId)
+    .eq("store_id", store.id);
+  if (error) throw new Error("Could not update the product");
+  updateTag(storeTag(store.handle));
+}
+
+/** In stock / sold out. Sold out sets stock to 0; back in stock clears it (stock not tracked). */
+export async function setProductInStock(productId: string, inStock: boolean) {
+  await requireUser();
+  const store = await getMyStore();
+  if (!store) throw new Error("No store");
+  const supabase = await createUserClient();
+  const { error } = await supabase
+    .from("products")
+    .update({ stock: inStock ? null : 0 })
     .eq("id", productId)
     .eq("store_id", store.id);
   if (error) throw new Error("Could not update the product");

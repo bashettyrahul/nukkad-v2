@@ -16,3 +16,9 @@ export function toIndianE164(input: string): string | null {
 export function e164ToWaNumber(e164: string): string {
   return e164.replace(/^\+/, "");
 }
+
+/** Display form: "+91 98765 43210". Other countries are returned unchanged. */
+export function formatPhone(e164: string): string {
+  const m = /^\+91(\d{5})(\d{5})$/.exec(e164);
+  return m ? `+91 ${m[1]} ${m[2]}` : e164;
+}

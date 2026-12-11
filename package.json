@@ -16,7 +16,7 @@
     "test:e2e": "playwright test",
     "check": "npm run typecheck && npm run lint && npm run test",
     "db:start": "npx supabase@2 start",
-    "db:reset": "npx supabase@2 db reset",
+    "db:reset": "npx supabase@2 db reset && npx supabase@2 seed buckets --local",
     "db:new": "npx supabase@2 migration new",
     "db:push": "npx supabase@2 db push",
     "db:types": "npx supabase@2 gen types typescript --local > src/lib/supabase/database.types.ts"
@@ -24,7 +24,9 @@
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.119.2",
+    "lucide-react": "1.70.0",
     "next": "16.4.6",
+    "qrcode": "1.5.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "server-only": "^0.0.1",
@@ -35,6 +37,7 @@
     "@playwright/test": "^1.65.1",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^22.20.5",
+    "@types/qrcode": "1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",

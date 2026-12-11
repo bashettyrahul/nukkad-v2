@@ -2,15 +2,19 @@ import { z } from "zod";
 import { toIndianE164 } from "@/lib/phone";
 
 export const STORE_CATEGORIES = [
-  { id: "home-food", label: "Home-cooked food" },
-  { id: "bakery", label: "Cakes & baked goods" },
-  { id: "beauty", label: "Hair & skincare" },
-  { id: "fashion", label: "Clothing & accessories" },
-  { id: "handmade", label: "Handmade & crafts" },
-  { id: "grocery", label: "Groceries & essentials" },
-  { id: "services", label: "Services" },
-  { id: "other", label: "Other" },
+  { id: "home-food", label: "Home-cooked food", emoji: "🍱" },
+  { id: "bakery", label: "Cakes & baked goods", emoji: "🧁" },
+  { id: "beauty", label: "Hair & skincare", emoji: "🌿" },
+  { id: "fashion", label: "Clothing & accessories", emoji: "💍" },
+  { id: "handmade", label: "Handmade & crafts", emoji: "🕯️" },
+  { id: "grocery", label: "Groceries & essentials", emoji: "🥛" },
+  { id: "services", label: "Services", emoji: "🛠️" },
+  { id: "other", label: "Other", emoji: "🛍️" },
 ] as const;
+
+export function storeCategory(id: string) {
+  return STORE_CATEGORIES.find((c) => c.id === id) ?? STORE_CATEGORIES[STORE_CATEGORIES.length - 1];
+}
 
 /** Top-level routes a store handle must never shadow. Keep in sync with src/app. */
 export const RESERVED_HANDLES = new Set([
@@ -69,3 +73,31 @@ export const createStoreSchema = z.object({
 });
 
 export type CreateStoreInput = z.infer<typeof createStoreSchema>;
+
+/** Number of banner colours sellers can pick from (see STORE_THEMES in components/store-header). */
+export const THEME_COUNT = 8;
+
+/** Shop settings. The link (handle) is not editable here, so links already shared keep working. */
+export const updateStoreSchema = createStoreSchema.omit({ handle: true }).extend({
+  name: z.string().trim().min(2, "Shop name needs at least 2 letters").max(80),
+  city: z.string().trim().min(2, "Enter your city or area").max(80),
+  story: z
+    .string()
+    .trim()
+    .max(4000)
+    .optional()
+    .transform((v) => v || null),
+  theme: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(THEME_COUNT - 1),
+  /** Storage path of an uploaded logo, or "" to keep the emoji. Checked against the store id in the action. */
+  logoPath: z
+    .string()
+    .max(200)
+    .optional()
+    .transform((v) => v || null),
+});
+
+export type UpdateStoreInput = z.infer<typeof updateStoreSchema>;

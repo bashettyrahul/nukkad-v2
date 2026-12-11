@@ -1,14 +1,15 @@
 import type { Metadata } from "next";
+import { ArrowRight, Heart } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { formatINR } from "@/lib/money";
-import { catalogImageUrl } from "@/lib/storage";
-import { AddToCartButton } from "@/modules/orders/components/add-to-cart-button";
 import { CartProvider } from "@/modules/orders/components/cart";
-import { CheckoutBar } from "@/modules/orders/components/checkout-bar";
+import { CheckoutBar, CheckoutPanel } from "@/modules/orders/components/checkout-bar";
+import { Catalog } from "@/modules/products/components/catalog";
 import { getPublicCatalog } from "@/modules/products/queries";
+import { StoreHero, StoreTopBar } from "@/modules/stores/components/store-header";
 import { getPublicStore } from "@/modules/stores/queries";
+import { storeCategory } from "@/modules/stores/schemas";
 
 export async function generateMetadata({ params }: PageProps<"/[handle]">): Promise<Metadata> {
   const { handle } = await params;
@@ -29,6 +30,8 @@ export default function StorePage({ params }: PageProps<"/[handle]">) {
   );
 }
 
+const orderSteps = ["Add items", "Send on WhatsApp", "Shop confirms"];
+
 async function Store({ params }: { params: PageProps<"/[handle]">["params"] }) {
   const { handle } = await params;
   const store = await getPublicStore(handle);
@@ -37,65 +40,89 @@ async function Store({ params }: { params: PageProps<"/[handle]">["params"] }) {
 
   return (
     <CartProvider storeHandle={store.handle}>
-      <main className="mx-auto w-full max-w-3xl flex-1 px-5 pt-8 pb-32">
-        <header>
-          <h1 className="text-3xl font-bold">{store.name}</h1>
-          {store.tagline && <p className="text-ink-soft mt-2">{store.tagline}</p>}
-          <p className="text-ink-soft mt-1 text-sm">{store.city}</p>
-          {!store.isAcceptingOrders && (
-            <p className="bg-accent/15 mt-3 rounded-lg px-3 py-2 text-sm">This shop is not taking orders right now.</p>
+      <StoreTopBar store={store} />
+      <StoreHero store={store} productCount={products.length} />
+
+      <div className="mx-auto w-full max-w-7xl flex-1 px-4 pb-32 lg:grid lg:grid-cols-12 lg:items-start lg:gap-8 lg:px-8 lg:pb-16">
+        <main className="lg:col-span-8">
+          {/* How to order: spelled out for first-time online buyers. Desktop has the order panel instead. */}
+          <ol className="bg-surface border-line shadow-card mt-3 flex items-center justify-between gap-1 rounded-2xl border p-3 lg:hidden">
+            {orderSteps.map((s, i) => (
+              <li key={s} className="flex items-center gap-1.5">
+                {i > 0 && <ArrowRight className="text-line mr-0.5 size-4 shrink-0" aria-hidden />}
+                <span
+                  className={`text-label-sm flex size-6 shrink-0 items-center justify-center rounded-full ${
+                    ["bg-brand text-white", "bg-whatsapp text-ink", "bg-butter text-ink"][i]
+                  }`}
+                >
+                  {i + 1}
+                </span>
+                <span className="text-label-sm text-ink">{s}</span>
+              </li>
+            ))}
+          </ol>
+
+          {products.length > 0 ? (
+            <Catalog
+              products={products}
+              storeHandle={store.handle}
+              fallbackEmoji={storeCategory(store.category).emoji}
+            />
+          ) : (
+            <div className="rounded-card border-line bg-surface mt-6 border p-10 text-center">
+              <p className="text-headline-sm">No items yet</p>
+              <p className="text-ink-soft mt-1">This shop hasn&apos;t added items yet. Check back soon!</p>
+            </div>
           )}
-        </header>
 
-        <ul className="mt-8 grid gap-4 sm:grid-cols-2">
-          {products.map((p) => (
-            <li key={p.id} className="rounded-card border-line flex flex-col overflow-hidden border bg-white">
-              <Link href={`/${store.handle}/p/${p.slug}`} className="block">
-                {p.imagePaths[0] ? (
-                  // eslint-disable-next-line @next/next/no-img-element -- Supabase renders resized images
-                  <img
-                    src={catalogImageUrl(p.imagePaths[0], 600)}
-                    alt={p.name}
-                    className="aspect-square w-full object-cover"
-                    loading="lazy"
-                  />
-                ) : (
-                  <div className="bg-paper flex aspect-[4/3] items-center justify-center text-3xl" aria-hidden>
-                    🛍️
-                  </div>
-                )}
-              </Link>
-              <div className="flex flex-1 flex-col gap-2 p-4">
-                <Link href={`/${store.handle}/p/${p.slug}`} className="font-semibold">
-                  {p.name}
-                </Link>
-                {p.description && <p className="text-ink-soft line-clamp-2 text-sm">{p.description}</p>}
-                <div className="mt-auto flex items-center justify-between pt-2">
-                  <span className="font-bold">{formatINR(p.pricePaise)}</span>
-                  <AddToCartButton productId={p.id} name={p.name} pricePaise={p.pricePaise} disabled={!p.inStock} />
-                </div>
+          {store.story && (
+            <aside className="bg-peach/60 mt-6 flex items-start gap-3 rounded-2xl p-4">
+              <span className="bg-surface flex size-10 shrink-0 items-center justify-center rounded-full">
+                <Heart className="text-danger size-5" />
+              </span>
+              <div>
+                <p className="text-label-lg">From the shop</p>
+                <p className="text-ink-soft mt-0.5 text-sm whitespace-pre-line">{store.story}</p>
               </div>
-            </li>
-          ))}
-        </ul>
-        {products.length === 0 && <p className="text-ink-soft mt-8">This shop hasn&apos;t added products yet.</p>}
+            </aside>
+          )}
 
-        <CheckoutBar storeHandle={store.handle} acceptingOrders={store.isAcceptingOrders} />
-      </main>
+          <p className="text-ink-soft mt-10 text-center text-sm">
+            Shop made with{" "}
+            <Link href="/" className="text-brand font-semibold">
+              Nukkad
+            </Link>{" "}
+            · Make your own free shop
+          </p>
+        </main>
+
+        <aside className="hidden lg:col-span-4 lg:block">
+          <div className="sticky top-24 pt-4">
+            <CheckoutPanel storeHandle={store.handle} acceptingOrders={store.isAcceptingOrders} />
+          </div>
+        </aside>
+      </div>
+
+      <CheckoutBar storeHandle={store.handle} acceptingOrders={store.isAcceptingOrders} hideOnDesktop />
     </CartProvider>
   );
 }
 
 function StoreSkeleton() {
   return (
-    <main className="mx-auto w-full max-w-3xl flex-1 animate-pulse px-5 pt-8">
-      <div className="bg-line h-8 w-48 rounded" />
-      <div className="bg-line mt-3 h-4 w-72 rounded" />
-      <div className="mt-8 grid gap-4 sm:grid-cols-2">
-        {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="rounded-card bg-line h-56" />
-        ))}
+    <div className="flex-1 animate-pulse">
+      <div className="h-16" />
+      <div className="px-4 lg:px-0">
+        <div className="bg-line/60 rounded-card h-64 lg:h-48 lg:rounded-none" />
       </div>
-    </main>
+      <div className="mx-auto max-w-7xl px-4 lg:px-8">
+        <div className="bg-line/60 mt-4 h-11 rounded-xl lg:w-2/3" />
+        <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:w-2/3 xl:grid-cols-4">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="bg-line/60 aspect-[3/4] rounded-2xl" />
+          ))}
+        </div>
+      </div>
+    </div>
   );
 }

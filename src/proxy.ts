@@ -4,7 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 /**
  * Runs before matched requests. Its only jobs:
  * 1. refresh the Supabase session cookie, and
- * 2. an optimistic redirect for signed-out users hitting /dashboard.
+ * 2. an optimistic redirect for signed-out users hitting /dashboard or /onboarding.
  * Real authorisation happens in the data layer (modules/auth) and in RLS.
  */
 export async function proxy(request: NextRequest) {
@@ -29,7 +29,8 @@ export async function proxy(request: NextRequest) {
   const { data } = await supabase.auth.getClaims();
   const signedIn = Boolean(data?.claims?.sub);
 
-  if (!signedIn && request.nextUrl.pathname.startsWith("/dashboard")) {
+  const { pathname } = request.nextUrl;
+  if (!signedIn && (pathname.startsWith("/dashboard") || pathname.startsWith("/onboarding"))) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.searchParams.set("next", request.nextUrl.pathname);
@@ -41,5 +42,5 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   // Only routes that need a session. Public store pages stay cache-friendly.
-  matcher: ["/dashboard/:path*", "/admin/:path*", "/auth/:path*", "/login"],
+  matcher: ["/dashboard/:path*", "/onboarding/:path*", "/admin/:path*", "/auth/:path*", "/login"],
 };

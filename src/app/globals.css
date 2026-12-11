@@ -1,20 +1,156 @@
 @import "tailwindcss";
 
-/* Design tokens. Change the brand here, not in components. */
+/*
+ * Design tokens: "Warm Artisanal Commerce" (Stitch project "Nukkad Digital Storefront").
+ * Tailwind 4 reads these from @theme, so each one is both a CSS variable (var(--color-brand))
+ * and a utility (bg-brand, text-ink-soft, shadow-card, text-headline-lg …).
+ * Change the brand here, not in components.
+ */
 @theme {
-  --color-ink: #1a0f0a;
-  --color-ink-soft: #5b4a40;
-  --color-paper: #fffaf3;
-  --color-line: #eadfd2;
-  --color-brand: #2f6b47;
+  /* Canvas, surfaces, ink */
+  --color-paper: #fbf7ee; /* app background: unbleached flour cream. Never pure white. */
+  --color-surface: #ffffff; /* cards, sheets, inputs */
+  --color-cream: #f6efe2; /* quiet fills inside white cards: search, steppers, summary rows */
+  --color-ink: #1c1410; /* headings, prices */
+  --color-ink-soft: #6e6258; /* body, meta, placeholders */
+  --color-line: #ede4d3; /* hairline borders and dividers */
+
+  /* Actions */
+  --color-brand: #2e6b48;
   --color-brand-strong: #24563a;
-  --color-accent: #c8902a;
+  --color-brand-soft: #e3f4eb;
+  --color-whatsapp: #25d366; /* only for WhatsApp checkout / contact */
+  --color-whatsapp-strong: #1ebe5a;
+
+  /* Pastel mats (product art, promo badges, seller callouts) */
+  --color-peach: #fbe6d6;
+  --color-peach-strong: #f3c5a5;
+  --color-rose: #fce3e7;
+  --color-rose-strong: #f8c5ce;
+  --color-mint: #e3f4eb;
+  --color-mint-strong: #c8e7d5;
+  --color-butter: #fff4d2;
+  --color-butter-strong: #ffe39b;
+
+  /* Status */
+  --color-accent: #b7791f;
+  --color-accent-soft: #fff4d2;
   --color-danger: #b42318;
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
-  --radius-card: 1rem;
+  --color-danger-soft: #fce3e7;
+  --color-info: #2f5d8a;
+  --color-info-soft: #e4eef8;
+
+  /* Type: Inter, tight headings, roomy body */
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  --text-headline-xl: 2.25rem;
+  --text-headline-xl--line-height: 2.75rem;
+  --text-headline-xl--letter-spacing: -0.03em;
+  --text-headline-xl--font-weight: 800;
+  --text-headline-lg: 1.875rem;
+  --text-headline-lg--line-height: 2.375rem;
+  --text-headline-lg--letter-spacing: -0.02em;
+  --text-headline-lg--font-weight: 700;
+  --text-headline-md: 1.25rem;
+  --text-headline-md--line-height: 1.625rem;
+  --text-headline-md--letter-spacing: -0.015em;
+  --text-headline-md--font-weight: 700;
+  --text-headline-sm: 1.125rem;
+  --text-headline-sm--line-height: 1.5rem;
+  --text-headline-sm--letter-spacing: -0.01em;
+  --text-headline-sm--font-weight: 600;
+  --text-price: 1.375rem;
+  --text-price--line-height: 1.625rem;
+  --text-price--letter-spacing: -0.02em;
+  --text-price--font-weight: 800;
+  --text-label-lg: 0.9375rem;
+  --text-label-lg--line-height: 1.25rem;
+  --text-label-lg--letter-spacing: 0.01em;
+  --text-label-lg--font-weight: 600;
+  --text-label-md: 0.8125rem;
+  --text-label-md--line-height: 1.125rem;
+  --text-label-md--letter-spacing: 0.01em;
+  --text-label-md--font-weight: 600;
+  --text-label-sm: 0.6875rem;
+  --text-label-sm--line-height: 0.875rem;
+  --text-label-sm--letter-spacing: 0.02em;
+  --text-label-sm--font-weight: 600;
+
+  /* Shape: dough-soft. Inputs/buttons 16px, cards 20px. */
+  --radius-card: 1.25rem;
+
+  /* Elevation: warm umber shadows, never cool grey */
+  --shadow-card: 0 2px 8px rgba(110, 98, 88, 0.05);
+  --shadow-raised: 0 6px 20px rgba(110, 98, 88, 0.1);
+  --shadow-bar: 0 -4px 20px rgba(28, 20, 16, 0.08);
+  --shadow-float: 0 10px 30px rgba(28, 20, 16, 0.22);
+  --shadow-sheet: 0 12px 32px rgba(28, 20, 16, 0.16);
+
+  --animate-marquee: marquee 40s linear infinite;
+  @keyframes marquee {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(-50%);
+    }
+  }
+  --animate-confetti: confetti 3s ease-in 1 both;
+  @keyframes confetti {
+    0% {
+      transform: translateY(0) rotate(0deg);
+      opacity: 1;
+    }
+    85% {
+      opacity: 1;
+    }
+    100% {
+      transform: translateY(105vh) rotate(540deg);
+      opacity: 0;
+    }
+  }
+  --animate-sheet-up: sheet-up 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  @keyframes sheet-up {
+    from {
+      transform: translateY(24px);
+      opacity: 0;
+    }
+    to {
+      transform: translateY(0);
+      opacity: 1;
+    }
+  }
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
   background: var(--color-paper);
   color: var(--color-ink);
+}
+
+/* Visible keyboard focus for everyone. Text fields draw their own green ring instead (see controlClass). */
+:focus-visible:not(input, textarea, select) {
+  outline: 3px solid color-mix(in srgb, var(--color-brand) 45%, transparent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-marquee,
+  .animate-sheet-up {
+    animation: none;
+  }
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }

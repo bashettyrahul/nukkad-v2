@@ -3,7 +3,7 @@ import { cacheLife, cacheTag } from "next/cache";
 import { createPublicClient } from "@/lib/supabase/public";
 import { createUserClient } from "@/lib/supabase/server";
 import { requireUser } from "@/modules/auth/dal";
-import { storeTag } from "./tags";
+import { storeDirectoryTag, storeTag } from "./tags";
 
 export type PublicStore = {
   id: string;
@@ -60,4 +60,39 @@ export async function getMyStore() {
     .maybeSingle();
   if (error) throw error;
   return data;
+}
+
+export type ShowcaseStore = {
+  handle: string;
+  name: string;
+  tagline: string | null;
+  category: string;
+  city: string;
+  theme: number;
+  productCount: number;
+};
+
+/**
+ * Published stores for the home page "sample shops" row. Cached; never throws, so the
+ * home page still renders (without the row) if the database is unreachable at build time.
+ */
+export async function listShowcaseStores(limit = 8): Promise<ShowcaseStore[]> {
+  "use cache";
+  cacheTag(storeDirectoryTag);
+  cacheLife("hours");
+
+  try {
+    const { data, error } = await createPublicClient()
+      .from("stores")
+      .select("handle, name, tagline, category, city, theme, products(count)")
+      .order("created_at")
+      .limit(limit);
+    if (error) throw error;
+    return (data as unknown as (Omit<ShowcaseStore, "productCount"> & { products: { count: number }[] })[])
+      .map(({ products, ...s }) => ({ ...s, productCount: products[0]?.count ?? 0 }))
+      .filter((s) => s.productCount > 0);
+  } catch (err) {
+    console.error("listShowcaseStores failed", err);
+    return [];
+  }
 }
