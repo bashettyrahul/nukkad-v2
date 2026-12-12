@@ -81,6 +81,7 @@ export async function listMyProducts(storeId: string) {
     .from("products")
     .select("*")
     .eq("store_id", storeId)
+    .is("deleted_at", null)
     .order("position")
     .order("created_at");
   if (error) throw error;

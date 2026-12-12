@@ -14,7 +14,15 @@ export type CreatePaymentLinkInput = {
 export type PaymentLink = { providerRef: string; url: string };
 
 export type PaymentEvent =
-  | { kind: "paid"; eventId: string; eventType: string; providerRef: string; orderId: string | null }
+  | {
+      kind: "paid";
+      eventId: string;
+      eventType: string;
+      providerRef: string;
+      orderId: string | null;
+      /** Amount the provider says was paid; checked against our record before marking paid. */
+      amountPaise: number | null;
+    }
   | { kind: "failed"; eventId: string; eventType: string; providerRef: string; orderId: string | null }
   | { kind: "ignored"; eventId: string; eventType: string };
 

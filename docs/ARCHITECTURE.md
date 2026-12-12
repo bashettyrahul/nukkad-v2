@@ -6,8 +6,10 @@ If a change needs to break a rule here, write an ADR in `docs/adr/` first.
 Stage 2 (Dec 2026) decisions that change this document are in ADRs 0003–0010. Target-state documents:
 `DATABASE_SCHEMA.md`, `ER_DIAGRAM.md`, `API_SPECIFICATION.md`, `SECURITY.md`, `SEO_STRATEGY.md`,
 `MONETISATION.md`, `IMAGE_STORAGE.md`, `INFRASTRUCTURE.md`, `COST_ESTIMATION.md`, `DEPLOYMENT.md`.
-Payments: store sales go to sellers, not through Nukkad's account (ADR 0004); the Razorpay Payment Links
-flow described below is being replaced.
+Payments: store sales go to sellers, not through Nukkad's account (ADR 0004). Since Stage 3, checkout offers
+UPI direct to the seller or cash on delivery; the Razorpay adapter only settles links created before that.
+`/api/v1` route handlers live in `src/app/api/v1`, use `lib/api.ts` (envelope, errors, request ids) and
+`modules/auth/dal.ts#requireApiAuth` (cookie or bearer token), and call the same `modules/*/service.ts` as Server Actions.
 
 ## 1. Shape of the system
 
@@ -83,7 +85,8 @@ Every domain lives in `src/modules/<name>/` and uses only these file names:
 | `internal/`   | Private implementation: DB calls with the service role, provider adapters | server  |
 | `*.test.ts`   | Co-located unit tests                                                     | test    |
 
-Current modules: `auth`, `stores`, `products`, `orders`, `payments`, `messaging`.
+Current modules: `auth`, `stores`, `products`, `orders`, `payments`, `messaging`, `platform` (rate limits,
+idempotency keys).
 Planned: `ai` (listing generation), `media` (uploads), `analytics`, `admin`.
 
 ## 4. Data and security rules

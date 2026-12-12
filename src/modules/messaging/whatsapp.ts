@@ -14,6 +14,9 @@ export type OrderMessageInput = {
   buyer: { name: string; area?: string | null; city?: string | null };
   note?: string | null;
   paymentUrl?: string | null;
+  /** Seller's UPI ID when the buyer pays by UPI directly (ADR 0004). */
+  upiVpa?: string | null;
+  paymentMethod?: "upi_direct" | "cod" | "manual" | "gateway";
 };
 
 export function buildOrderMessage(o: OrderMessageInput): string {
@@ -29,7 +32,10 @@ export function buildOrderMessage(o: OrderMessageInput): string {
   const place = [o.buyer.area, o.buyer.city].filter(Boolean).join(", ");
   if (place) lines.push(`Area: ${place}`);
   if (o.note) lines.push(`Note: ${o.note}`);
-  if (o.paymentUrl) lines.push("", `Paid / pay here: ${o.paymentUrl}`);
+  if (o.paymentUrl) lines.push("", `Pay here: ${o.paymentUrl}`);
+  else if (o.paymentMethod === "upi_direct" && o.upiVpa)
+    lines.push("", `Payment: UPI to ${o.upiVpa} (I'll share the screenshot after paying)`);
+  else if (o.paymentMethod === "cod") lines.push("", "Payment: cash on delivery");
   lines.push("", "_Sent via Nukkad_");
   return lines.join("\n");
 }

@@ -8,22 +8,22 @@
    security-definer functions or the service role after validation.
 3. **Financial integrity**: prices from the database, integer paise, immutable event rows, verified webhooks.
 
-## Open findings from the Stage 1 audit
+## Findings from the Stage 1 audit
 
-| ID    | Where | Finding                                                              | Plan                                                                                     |
-| ----- | ----- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| M1–M6 | MVP   | RLS and storage policies not in the repo; buyer PII exposure unknown | Read-only check (`drafts/mvp-readonly-security-check.sql`), then fix with Roy's approval |
-| M7    | MVP   | Edge Function `ai-generate-product` auth/rate limit unknown          | Review its code                                                                          |
-| V1    | v2    | Store payments on Nukkad's Razorpay                                  | ADR 0004                                                                                 |
-| V2    | v2    | Webhook marks event duplicate before processing succeeds             | `processed_at` (draft 02), handler change in Stage 3                                     |
-| V3    | v2    | Webhook does not compare amount/order                                | Stage 3                                                                                  |
-| V4    | v2    | No rate limit on `placeOrder`                                        | Stage 3                                                                                  |
-| V5    | v2    | Sellers can set any status, incl. `paid`                             | `set_order_status()`, `mark_order_paid()` (draft 02)                                     |
-| V6    | v2    | Store hard delete                                                    | Soft delete (draft 01)                                                                   |
-| V7    | v2    | Anonymous reads can include `owner_id`                               | `public_stores` view (draft 01)                                                          |
-| V8    | v2    | Thank-you page claims payment                                        | Copy change, Stage 3                                                                     |
-| V9    | v2    | `next` redirect check misses `/\`                                    | Allowlist paths, Stage 3                                                                 |
-| V10   | v2    | `place_order` overwrites customer name by phone                      | Only fill empty fields, Stage 3                                                          |
+| ID    | Where | Finding                                                              | Status                                                                                                                   |
+| ----- | ----- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| M1–M6 | MVP   | RLS and storage policies not in the repo; buyer PII exposure unknown | Open: read-only check (`drafts/mvp-readonly-security-check.sql`) waiting on Roy, then fix with approval                  |
+| M7    | MVP   | Edge Function `ai-generate-product` auth/rate limit unknown          | Open: waiting on its code                                                                                                |
+| V1    | v2    | Store payments on Nukkad's Razorpay                                  | Fixed (Stage 3): checkout no longer creates links on Nukkad's keys; UPI direct to seller or COD, chosen in `place_order` |
+| V2    | v2    | Webhook marks event duplicate before processing succeeds             | Fixed (Stage 3): `processed_at`; unprocessed repeats are processed again (`payments/service.ts`)                         |
+| V3    | v2    | Webhook does not compare amount/order                                | Fixed (Stage 3): `apply_gateway_payment()` refuses `amount_mismatch` and records the error                               |
+| V4    | v2    | No rate limit on `placeOrder`                                        | Fixed (Stage 3): Postgres counters per IP and per store (`rate_limit_hit()`); seller API writes per user                 |
+| V5    | v2    | Sellers can set any status, incl. `paid`                             | Fixed (Stage 3): no direct status writes; `set_order_status()` state machine and audited `mark_order_paid()`             |
+| V6    | v2    | Store hard delete                                                    | Fixed (Stage 3): hard delete revoked; owner-only `soft_delete_store()` (audited); products soft-delete via `deleted_at`  |
+| V7    | v2    | Anonymous reads can include `owner_id`                               | Fixed (Stage 3): column grants give `anon` every store column except `owner_id`                                          |
+| V8    | v2    | Thank-you page claims payment                                        | Fixed (Stage 3): copy says the order was sent; payment is confirmed by the seller or a verified webhook                  |
+| V9    | v2    | `next` redirect check misses `/\`                                    | Fixed (Stage 3): `lib/safe-next.ts` allowlist used by login, the magic-link action and the callback                      |
+| V10   | v2    | `place_order` overwrites customer name by phone                      | Fixed (Stage 3): an existing customer's name is kept; area and city only fill empty fields                               |
 
 ## Standing controls
 

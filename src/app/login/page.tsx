@@ -1,6 +1,7 @@
 import { ArrowLeft, MessageCircle, ShoppingBag, Store } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { safeNextPath } from "@/lib/safe-next";
 import { Suspense } from "react";
 import { LoginForm } from "./login-form";
 
@@ -64,7 +65,7 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
           <Suspense>
             {searchParams.then((sp) => (
               <LoginForm
-                next={typeof sp.next === "string" && sp.next.startsWith("/") ? sp.next : "/dashboard"}
+                next={safeNextPath(typeof sp.next === "string" ? sp.next : null)}
                 linkFailed={sp.error === "link"}
               />
             ))}

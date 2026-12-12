@@ -26,3 +26,17 @@ describe("updateStoreSchema", () => {
     expect(updateStoreSchema.safeParse({ ...base, whatsapp: "12345" }).success).toBe(false);
   });
 });
+
+describe("storeSettingsSchema", () => {
+  it("needs a UPI ID to accept UPI and at least one way to pay", async () => {
+    const { storeSettingsSchema } = await import("./schemas");
+    expect(storeSettingsSchema.safeParse({ upiVpa: "rida@okaxis", acceptsUpi: true, acceptsCod: false }).success).toBe(
+      true,
+    );
+    expect(storeSettingsSchema.safeParse({ upiVpa: null, acceptsUpi: true, acceptsCod: true }).success).toBe(false);
+    expect(storeSettingsSchema.safeParse({ upiVpa: null, acceptsUpi: false, acceptsCod: false }).success).toBe(false);
+    expect(storeSettingsSchema.safeParse({ upiVpa: "not a vpa", acceptsUpi: true, acceptsCod: true }).success).toBe(
+      false,
+    );
+  });
+});

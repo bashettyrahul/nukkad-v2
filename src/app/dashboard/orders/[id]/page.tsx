@@ -11,10 +11,11 @@ import { formatPhone } from "@/lib/phone";
 import { timeAgo } from "@/lib/time";
 import { whatsappLink } from "@/modules/messaging/whatsapp";
 import { WhatsAppIcon } from "@/modules/orders/components/checkout-bar";
-import { NEXT_STEP, OrderStatusPill } from "@/modules/orders/components/order-status";
+import { MARK_PAID_STEP, NEXT_STEP, OrderStatusPill } from "@/modules/orders/components/order-status";
 import { OrderStepper } from "@/modules/orders/components/order-stepper";
 import { SetStatusButton } from "@/modules/orders/components/set-status-button";
 import { countCustomerOrders, getStoreOrder } from "@/modules/orders/queries";
+import { orderStage } from "@/modules/orders/schemas";
 import { ProductVisual } from "@/modules/products/components/product-visual";
 import { getMyStore } from "@/modules/stores/queries";
 import { storeCategory } from "@/modules/stores/schemas";
@@ -43,11 +44,14 @@ async function OrderDetail({ params }: { params: Props["params"] }) {
   const customer = order.customers;
   const orderCount = await countCustomerOrders(store.id, order.customer_id);
   const payment = [...order.payments].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-  const next = NEXT_STEP[order.status];
+  const stage = orderStage(order);
+  const isPaid = order.payment_status === "paid";
+  // A delivered but unpaid order (e.g. cash still to collect) keeps "Mark paid" as its next step.
+  const next = order.status === "fulfilled" && !isPaid ? MARK_PAID_STEP : NEXT_STEP[stage];
   const open = order.status !== "fulfilled" && order.status !== "cancelled";
-  const isPaid = order.status === "paid" || order.status === "fulfilled" || payment?.status === "paid";
   // "Mark as paid" as a shortcut only while the main button is still "Confirm".
-  const canMarkPaid = !isPaid && order.status === "pending";
+  // Online (gateway) payments are confirmed by the payment provider, never by hand.
+  const canMarkPaid = !isPaid && order.status === "pending" && order.payment_method !== "gateway";
   const qty = order.order_items.reduce((n, i) => n + i.quantity, 0);
   const emoji = storeCategory(store.category).emoji;
 
@@ -131,7 +135,7 @@ async function OrderDetail({ params }: { params: Props["params"] }) {
         <div className="min-w-0">
           <h1 className="text-headline-md lg:text-headline-lg">Order #{order.short_code}</h1>
           <p className="text-ink-soft flex items-center gap-2 text-xs">
-            <OrderStatusPill status={order.status} />
+            <OrderStatusPill status={stage} />
             <span className="flex items-center gap-1">
               <Clock className="size-3.5" /> Placed {timeAgo(order.created_at, now)}
             </span>
@@ -141,7 +145,7 @@ async function OrderDetail({ params }: { params: Props["params"] }) {
 
       <div className="grid gap-4 lg:grid-cols-12 lg:items-start lg:gap-6">
         <div className="flex flex-col gap-4 lg:col-span-7">
-          <OrderStepper status={order.status} />
+          <OrderStepper status={stage} />
 
           {/* Items */}
           <section className="border-line bg-surface shadow-card rounded-card border p-4">

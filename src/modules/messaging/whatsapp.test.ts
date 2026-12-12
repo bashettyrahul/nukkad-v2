@@ -20,6 +20,14 @@ describe("WhatsApp order message", () => {
     expect(msg).toContain("Area: Baner, Pune");
   });
 
+  it("tells the seller how the buyer will pay", () => {
+    const base = { storeName: "S", shortCode: "X", items: [], totalPaise: 100, buyer: { name: "R" } };
+    expect(buildOrderMessage({ ...base, paymentMethod: "upi_direct", upiVpa: "s@okaxis" })).toContain(
+      "UPI to s@okaxis",
+    );
+    expect(buildOrderMessage({ ...base, paymentMethod: "cod" })).toContain("cash on delivery");
+  });
+
   it("builds an encoded wa.me link without the plus sign", () => {
     const url = whatsappLink("+919123456780", "Hi & bye");
     expect(url).toBe("https://wa.me/919123456780?text=Hi%20%26%20bye");

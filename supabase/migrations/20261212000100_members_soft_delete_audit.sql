@@ -1,5 +1,10 @@
--- DRAFT (Stage 3, not applied): store memberships, soft delete, SEO fields,
--- handle redirects, audit log, platform settings, outbox.
+-- ============================================================
+-- Stage 3: store memberships, soft delete, SEO fields, handle redirects,
+-- audit log, platform settings, outbox.
+-- From docs/drafts/stage3-migrations/01_members_soft_delete_audit.sql, with:
+--   * anonymous reads limited by column grants instead of a view (finding V7),
+--   * server functions for soft delete and member role changes.
+-- ============================================================
 
 -- ---------- new columns first (functions below reference them) ----------
 alter table public.stores
@@ -59,7 +64,8 @@ $$;
 revoke all on function public.is_store_member(uuid, public.store_role) from public;
 grant execute on function public.is_store_member(uuid, public.store_role) to anon, authenticated;
 
--- Existing policies call owns_store(); it now means "any member of a live store".
+-- Existing policies (products, customers, orders, storage) call owns_store();
+-- it now means "any member of a live store".
 create or replace function public.owns_store(p_store_id uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
   select public.is_store_member(p_store_id, 'staff');
@@ -68,7 +74,8 @@ $$;
 alter table public.store_members enable row level security;
 create policy "store_members: members read their store" on public.store_members
   for select to authenticated using (public.is_store_member(store_id) or public.is_admin());
--- Invites, role changes and removals go through a server function (Stage 3 code), not direct writes.
+-- Role changes and removals go through the functions below, never direct writes.
+-- Invites (by email) need the auth admin API and come with the members UI in Stage 4.
 revoke insert, update, delete on public.store_members from anon, authenticated;
 
 -- ---------- stores: soft delete, managers edit, no hard delete ----------
@@ -91,13 +98,33 @@ revoke delete on public.stores from anon, authenticated;
 -- deleted_at, is_indexable and published_at are set by server functions, never by clients.
 grant update (seo_title, seo_description) on public.stores to authenticated;
 
--- Public reads must not expose owner_id: anonymous visitors read through this view.
-create view public.public_stores with (security_invoker = true) as
-  select id, handle, name, tagline, story, category, city, whatsapp_e164, logo_path, theme,
-         is_accepting_orders, seo_title, seo_description, is_indexable, updated_at
-  from public.stores
-  where is_published and deleted_at is null;
-grant select on public.public_stores to anon, authenticated;
+-- Finding V7: anonymous visitors must not see owner_id. They get every column except it.
+-- (Policies that join stores, such as the public products policy, only need id, is_published, deleted_at.)
+revoke select on public.stores from anon;
+grant select (id, handle, name, tagline, story, category, city, whatsapp_e164, logo_path, theme,
+  is_published, is_accepting_orders, seo_title, seo_description, is_indexable, published_at,
+  deleted_at, created_at, updated_at) on public.stores to anon;
+
+-- Owner soft-deletes a store. Its handle is freed by renaming it, so the seller can reuse it later.
+create or replace function public.soft_delete_store(p_store_id uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  v_store public.stores;
+begin
+  if not public.is_store_member(p_store_id, 'owner') then
+    raise exception 'store_not_found';
+  end if;
+  select * into v_store from public.stores where id = p_store_id for update;
+  update public.stores
+     set deleted_at = now(),
+         is_published = false,
+         is_accepting_orders = false,
+         handle = 'deleted-' || substr(replace(id::text, '-', ''), 1, 20)
+   where id = p_store_id;
+  insert into public.audit_logs (actor_id, store_id, action, target_type, target_id, detail)
+  values ((select auth.uid()), p_store_id, 'store.soft_delete', 'store', p_store_id::text,
+          jsonb_build_object('handle', v_store.handle));
+end $$;
 
 -- ---------- products: hide soft-deleted ones from the public ----------
 drop policy "products: public read visible" on public.products;
@@ -127,8 +154,11 @@ create or replace function public.record_handle_change()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   if new.handle is distinct from old.handle then
-    insert into public.handle_redirects (old_handle, store_id) values (old.handle, old.id)
-    on conflict (old_handle) do update set store_id = excluded.store_id;
+    -- A soft-deleted store's freed handle is not redirected.
+    if new.deleted_at is null then
+      insert into public.handle_redirects (old_handle, store_id) values (old.handle, old.id)
+      on conflict (old_handle) do update set store_id = excluded.store_id;
+    end if;
     delete from public.handle_redirects where old_handle = new.handle;
   end if;
   return new;
@@ -136,7 +166,7 @@ end $$;
 create trigger stores_handle_redirect after update of handle on public.stores
   for each row execute function public.record_handle_change();
 
--- ---------- audit log (insert-only, through audit()) ----------
+-- ---------- audit log (insert-only; written by server functions and audit()) ----------
 create table public.audit_logs (
   id          bigint generated always as identity primary key,
   actor_id    uuid,
@@ -154,15 +184,74 @@ create policy "audit_logs: admins and store owners read" on public.audit_logs
   using (public.is_admin() or (store_id is not null and public.is_store_member(store_id, 'owner')));
 revoke insert, update, delete on public.audit_logs from anon, authenticated;
 
+-- For server code using the service role (no auth.uid()), pass the acting user in p_actor_id.
 create or replace function public.audit(
   p_action text, p_target_type text, p_target_id text,
-  p_store_id uuid default null, p_detail jsonb default '{}'
+  p_store_id uuid default null, p_detail jsonb default '{}', p_actor_id uuid default null
 ) returns void language sql security definer set search_path = '' as $$
   insert into public.audit_logs (actor_id, store_id, action, target_type, target_id, detail)
-  values ((select auth.uid()), p_store_id, p_action, p_target_type, p_target_id, p_detail);
+  values (coalesce(p_actor_id, (select auth.uid())), p_store_id, p_action, p_target_type, p_target_id, p_detail);
 $$;
-revoke all on function public.audit(text, text, text, uuid, jsonb) from public, anon, authenticated;
-grant execute on function public.audit(text, text, text, uuid, jsonb) to service_role;
+revoke all on function public.audit(text, text, text, uuid, jsonb, uuid) from public, anon, authenticated;
+grant execute on function public.audit(text, text, text, uuid, jsonb, uuid) to service_role;
+
+-- soft_delete_store writes audit_logs, so it is created above but granted here.
+revoke all on function public.soft_delete_store(uuid) from public, anon;
+grant execute on function public.soft_delete_store(uuid) to authenticated;
+
+-- ---------- member management (owner only; a store always keeps one owner) ----------
+create or replace function public.set_store_member_role(p_store_id uuid, p_user_id uuid, p_role public.store_role)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  v_old public.store_role;
+begin
+  if not public.is_store_member(p_store_id, 'owner') then
+    raise exception 'forbidden';
+  end if;
+  -- Lock the store's member rows so two owners cannot demote each other at once.
+  perform 1 from public.store_members where store_id = p_store_id for update;
+  select role into v_old from public.store_members where store_id = p_store_id and user_id = p_user_id;
+  if not found then
+    raise exception 'member_not_found';
+  end if;
+  if v_old = 'owner' and p_role <> 'owner'
+     and (select count(*) from public.store_members where store_id = p_store_id and role = 'owner') = 1 then
+    raise exception 'last_owner';
+  end if;
+  update public.store_members set role = p_role where store_id = p_store_id and user_id = p_user_id;
+  insert into public.audit_logs (actor_id, store_id, action, target_type, target_id, detail)
+  values ((select auth.uid()), p_store_id, 'member.role_change', 'user', p_user_id::text,
+          jsonb_build_object('from', v_old, 'to', p_role));
+end $$;
+revoke all on function public.set_store_member_role(uuid, uuid, public.store_role) from public, anon;
+grant execute on function public.set_store_member_role(uuid, uuid, public.store_role) to authenticated;
+
+create or replace function public.remove_store_member(p_store_id uuid, p_user_id uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  v_old public.store_role;
+begin
+  -- Owners remove anyone; any member may leave on their own.
+  if not (public.is_store_member(p_store_id, 'owner')
+          or (p_user_id = (select auth.uid()) and public.is_store_member(p_store_id))) then
+    raise exception 'forbidden';
+  end if;
+  perform 1 from public.store_members where store_id = p_store_id for update;
+  select role into v_old from public.store_members where store_id = p_store_id and user_id = p_user_id;
+  if not found then
+    raise exception 'member_not_found';
+  end if;
+  if v_old = 'owner'
+     and (select count(*) from public.store_members where store_id = p_store_id and role = 'owner') = 1 then
+    raise exception 'last_owner';
+  end if;
+  delete from public.store_members where store_id = p_store_id and user_id = p_user_id;
+  insert into public.audit_logs (actor_id, store_id, action, target_type, target_id, detail)
+  values ((select auth.uid()), p_store_id, 'member.remove', 'user', p_user_id::text,
+          jsonb_build_object('role', v_old));
+end $$;
+revoke all on function public.remove_store_member(uuid, uuid) from public, anon;
+grant execute on function public.remove_store_member(uuid, uuid) to authenticated;
 
 -- ---------- platform settings (admin-editable config, e.g. grace days, alert thresholds) ----------
 create table public.platform_settings (

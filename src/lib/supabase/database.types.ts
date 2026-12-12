@@ -11,6 +11,9 @@ type Timestamps = { created_at: string; updated_at: string };
 export type OrderStatus = "pending" | "confirmed" | "paid" | "fulfilled" | "cancelled";
 export type OrderChannel = "whatsapp" | "web";
 export type PaymentStatus = "created" | "paid" | "failed" | "refunded";
+export type StoreRole = "staff" | "manager" | "owner";
+export type PaymentMethod = "upi_direct" | "cod" | "manual" | "gateway";
+export type OrderPaymentStatus = "unpaid" | "pending" | "paid" | "refunded";
 
 type StoreRow = Timestamps & {
   id: string;
@@ -26,6 +29,11 @@ type StoreRow = Timestamps & {
   theme: number;
   is_published: boolean;
   is_accepting_orders: boolean;
+  deleted_at: string | null;
+  published_at: string | null;
+  seo_title: string | null;
+  seo_description: string | null;
+  is_indexable: boolean;
 };
 
 type ProductRow = Timestamps & {
@@ -42,6 +50,7 @@ type ProductRow = Timestamps & {
   stock: number | null;
   position: number;
   section: string | null;
+  deleted_at: string | null;
 };
 
 type CustomerRow = Timestamps & {
@@ -51,6 +60,9 @@ type CustomerRow = Timestamps & {
   phone_e164: string;
   area: string | null;
   city: string | null;
+  whatsapp_opt_in_at: string | null;
+  marketing_opt_in_at: string | null;
+  deleted_at: string | null;
 };
 
 type OrderRow = Timestamps & {
@@ -65,6 +77,8 @@ type OrderRow = Timestamps & {
   total_paise: number;
   currency: string;
   buyer_note: string | null;
+  payment_method: PaymentMethod;
+  payment_status: OrderPaymentStatus;
 };
 
 type OrderItemRow = {
@@ -118,9 +132,25 @@ export type Database = {
           | "theme"
           | "is_published"
           | "is_accepting_orders"
+          | "deleted_at"
+          | "published_at"
+          | "seo_title"
+          | "seo_description"
+          | "is_indexable"
         > &
           Partial<
-            Pick<StoreRow, "id" | "tagline" | "story" | "logo_path" | "theme" | "is_published" | "is_accepting_orders">
+            Pick<
+              StoreRow,
+              | "id"
+              | "tagline"
+              | "story"
+              | "logo_path"
+              | "theme"
+              | "is_published"
+              | "is_accepting_orders"
+              | "seo_title"
+              | "seo_description"
+            >
           >
       >;
       products: Table<
@@ -192,8 +222,80 @@ export type Database = {
         ]
       >;
       payment_events: Table<
-        { id: number; provider: string; event_id: string; event_type: string; payload: Json; received_at: string },
-        { provider: string; event_id: string; event_type: string; payload: Json }
+        {
+          id: number;
+          provider: string;
+          event_id: string;
+          event_type: string;
+          payload: Json;
+          received_at: string;
+          processed_at: string | null;
+          error: string | null;
+        },
+        {
+          provider: string;
+          event_id: string;
+          event_type: string;
+          payload: Json;
+          processed_at?: string | null;
+          error?: string | null;
+        }
+      >;
+      store_members: Table<
+        { store_id: string; user_id: string; role: StoreRole; invited_by: string | null; created_at: string },
+        { store_id: string; user_id: string; role: StoreRole; invited_by?: string | null },
+        [
+          {
+            foreignKeyName: "store_members_store_id_fkey";
+            columns: ["store_id"];
+            isOneToOne: false;
+            referencedRelation: "stores";
+            referencedColumns: ["id"];
+          },
+        ]
+      >;
+      store_settings: Table<
+        { store_id: string; upi_vpa: string | null; accepts_cod: boolean; accepts_upi: boolean; updated_at: string },
+        { store_id: string; upi_vpa?: string | null; accepts_cod?: boolean; accepts_upi?: boolean }
+      >;
+      order_status_history: Table<
+        {
+          id: number;
+          order_id: string;
+          from_status: OrderStatus | null;
+          to_status: OrderStatus;
+          actor_id: string | null;
+          note: string | null;
+          created_at: string;
+        },
+        never,
+        [
+          {
+            foreignKeyName: "order_status_history_order_id_fkey";
+            columns: ["order_id"];
+            isOneToOne: false;
+            referencedRelation: "orders";
+            referencedColumns: ["id"];
+          },
+        ]
+      >;
+      audit_logs: Table<
+        {
+          id: number;
+          actor_id: string | null;
+          store_id: string | null;
+          action: string;
+          target_type: string;
+          target_id: string | null;
+          detail: Json;
+          created_at: string;
+        },
+        never
+      >;
+      handle_redirects: Table<{ old_handle: string; store_id: string; created_at: string }, never>;
+      idempotency_keys: Table<
+        { scope: string; key: string; request_hash: string; response: Json | null; created_at: string },
+        { scope: string; key: string; request_hash: string; response?: Json | null }
       >;
     };
     Views: Record<never, never>;
@@ -205,9 +307,27 @@ export type Database = {
           p_buyer: Json;
           p_note?: string | null;
           p_channel?: OrderChannel;
+          p_payment_method?: PaymentMethod | null;
         };
         Returns: Json;
       };
+      is_store_member: { Args: { p_store_id: string; p_min_role?: StoreRole }; Returns: boolean };
+      set_order_status: {
+        Args: { p_order_id: string; p_to: OrderStatus; p_note?: string | null };
+        Returns: undefined;
+      };
+      mark_order_paid: { Args: { p_order_id: string; p_note?: string | null }; Returns: undefined };
+      soft_delete_store: { Args: { p_store_id: string }; Returns: undefined };
+      set_store_member_role: {
+        Args: { p_store_id: string; p_user_id: string; p_role: StoreRole };
+        Returns: undefined;
+      };
+      remove_store_member: { Args: { p_store_id: string; p_user_id: string }; Returns: undefined };
+      apply_gateway_payment: {
+        Args: { p_provider: string; p_provider_ref: string; p_kind: "paid" | "failed"; p_amount_paise: number | null };
+        Returns: string | null;
+      };
+      rate_limit_hit: { Args: { p_key: string; p_max: number; p_window_seconds: number }; Returns: boolean };
       store_stats: { Args: { p_store_id: string; p_since?: string }; Returns: Json };
       is_admin: { Args: Record<never, never>; Returns: boolean };
       owns_store: { Args: { p_store_id: string }; Returns: boolean };
@@ -217,6 +337,9 @@ export type Database = {
       order_status: OrderStatus;
       order_channel: OrderChannel;
       payment_status: PaymentStatus;
+      store_role: StoreRole;
+      payment_method: PaymentMethod;
+      order_payment_status: OrderPaymentStatus;
     };
     CompositeTypes: Record<never, never>;
   };
