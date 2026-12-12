@@ -1,16 +1,27 @@
-# Build plan to 1 December 2026
+# Roadmap
 
-| Day | Date      | Work                                                                 | Status                 |
-| --- | --------- | -------------------------------------------------------------------- | ---------------------- |
-| 1   | 23 Nov    | Repo, architecture, schema, RLS, order function, CI                  | Done                   |
-| 1   | 23 Nov    | Start Razorpay KYC and Meta Business verification                    | To do (Roy / Praveen)  |
-| 2–3 | 24–26 Nov | Auth, store onboarding, product CRUD, public store and product pages | Done (first pass)      |
-| 3   | 26 Nov    | Photo upload to `catalog` bucket (client-side resize to WebP)        | Next                   |
-| 3–4 | 26–27 Nov | AI listing: photo/voice → name, price, description (`modules/ai`)    | Next                   |
-| 4–5 | 27–28 Nov | UPI payment links live in test mode, webhook end-to-end              | Code ready, needs keys |
-| 5–6 | 28–29 Nov | Dashboard polish, store settings, pause orders, admin panel          |                        |
-| 6–7 | 29–30 Nov | Playwright e2e of the order flow, Sentry, PostHog, Open Graph images |                        |
-| 8   | 1 Dec     | Demo freeze on production URL                                        |                        |
+Ten stages from Roy's brief. Each stage ends with a report (what was built, files, database changes, env
+vars, test results, open issues, docs, cost impact) and waits for Roy's approval before the next.
 
-Out of scope until funded: Flutter seller app, WhatsApp Cloud API automation,
-delivery booking, ONDC, vernacular UI.
+| Stage                            | Scope                                                                                                                                                                                           | Status              |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| 1. Repository audit              | MVP and v2 audit, master architecture proposal                                                                                                                                                  | Done (11 Dec 2026)  |
+| 2. Architecture design           | ADRs 0003–0010, docs in this folder, Stage 3 migration drafts, `/api/v1` contract draft                                                                                                         | In review (this PR) |
+| 3. Foundation                    | Monorepo (`apps/web`, `packages/*`), memberships, soft delete, audit log, `/api/v1` skeleton with auth, error handling, logging, Sentry, rate limits, v2 security fixes V2–V10, staging project | Not started         |
+| 4. Core web app                  | Onboarding (email OTP), store editing, products with categories/variants/inventory, image pipeline, orders with state machine, UPI direct + COD, customers, dashboard, QR and story cards       | Not started         |
+| 5. Public stores and SEO         | Store/product pages per ADR 0006, JSON-LD, sitemaps, robots, redirects, Core Web Vitals; MVP migration and cutover                                                                              | Not started         |
+| 6. Monetisation                  | Plans admin, entitlements, usage, Razorpay Subscriptions, billing history, upgrade/downgrade, grace                                                                                             | Not started         |
+| 7. Advanced features (selective) | AI listings, analytics, WhatsApp Cloud API, promotions, reviews, custom domains, `/explore`                                                                                                     | Not started         |
+| 8. Mobile backend readiness      | Freeze `/api/v1`, bearer auth, push devices, contract tests, docs                                                                                                                               | Not started         |
+| 9. Android                       | Expo seller app                                                                                                                                                                                 | Not started         |
+| 10. iOS                          | Same codebase; App Store release; subscriptions managed on web                                                                                                                                  | Not started         |
+| Future                           | Buyer app, once buyers return across stores (ADR 0010)                                                                                                                                          | Not planned yet     |
+
+## Waiting on people
+
+- MVP read-only security check results and the `ai-generate-product` function code (Roy).
+- Razorpay KYC for Nukkad's account (needed by Stage 6).
+- Meta Business verification (needed by Stage 7 for WhatsApp Cloud API).
+- Legal review of privacy policy and seller terms (before public v2 launch).
+
+The original 1 December build plan is superseded by this roadmap.
