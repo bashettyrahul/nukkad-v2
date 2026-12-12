@@ -101,3 +101,18 @@ export const updateStoreSchema = createStoreSchema.omit({ handle: true }).extend
 });
 
 export type UpdateStoreInput = z.infer<typeof updateStoreSchema>;
+
+/** Payment settings (ADR 0004): buyers pay the seller's own UPI ID, or cash on delivery. */
+export const storeSettingsSchema = z
+  .object({
+    upiVpa: z
+      .string()
+      .trim()
+      .max(100)
+      .regex(/^[a-zA-Z0-9._-]{2,64}@[a-zA-Z][a-zA-Z0-9.-]{1,64}$/, "Enter a UPI ID like name@okaxis")
+      .nullable(),
+    acceptsUpi: z.boolean(),
+    acceptsCod: z.boolean(),
+  })
+  .refine((s) => !s.acceptsUpi || s.upiVpa, { message: "Add your UPI ID to accept UPI", path: ["upiVpa"] })
+  .refine((s) => s.acceptsUpi || s.acceptsCod, { message: "Accept at least one way to pay", path: ["acceptsCod"] });

@@ -1,6 +1,7 @@
 /**
- * DRAFT /api/v1 contracts (Stage 2). Moves to packages/contracts in Stage 3.
- * Not imported by the app. Type-checked by `npm run typecheck` so the draft stays valid.
+ * /api/v1 request and response contracts, shared by route handlers and (Stage 8) the Expo app.
+ * Moves to packages/contracts when the repo becomes a monorepo. Endpoints not built yet keep
+ * their Stage 2 draft shapes here so the contract is reviewed in one place.
  */
 import { z } from "zod";
 
@@ -61,6 +62,7 @@ export const StoreSettings = z.object({
   acceptsUpi: z.boolean(),
   acceptsCod: z.boolean(),
 });
+export const ApiStatusResponse = z.object({ data: z.object({ ok: z.literal(true), version: z.literal("v1") }) });
 
 // ---------- products ----------
 export const Product = z.object({
@@ -100,7 +102,8 @@ export const PlaceOrderRequest = z.object({
     city: z.string().max(80).optional(),
   }),
   note: z.string().max(1000).optional(),
-  paymentMethod: PaymentMethod.exclude(["gateway", "manual"]),
+  /** Omitted: UPI if the store takes it, else cash on delivery. */
+  paymentMethod: PaymentMethod.exclude(["gateway", "manual"]).optional(),
   whatsappOptIn: z.boolean().default(false),
 });
 export const PlaceOrderResponse = z.object({
@@ -108,10 +111,23 @@ export const PlaceOrderResponse = z.object({
     shortCode: z.string(),
     totalPaise: Paise,
     whatsappUrl: z.url(),
+    paymentMethod: PaymentMethod,
     upiIntentUrl: z.string().nullable(),
   }),
 });
-export const ChangeOrderStatusRequest = z.object({ to: OrderStatus, note: z.string().max(500).optional() });
+export const ChangeOrderStatusRequest = z.object({
+  to: OrderStatus.exclude(["pending"]),
+  note: z.string().max(500).optional(),
+});
+export const MarkPaidRequest = z.object({ note: z.string().max(500).optional() });
+
+// ---------- me ----------
+export const Me = z.object({
+  id: Uuid,
+  email: z.string().nullable(),
+  stores: z.array(z.object({ id: Uuid, handle: Handle, name: z.string(), role: StoreRole })),
+});
+export const StoreMember = z.object({ userId: Uuid, role: StoreRole, since: z.iso.datetime({ offset: true }) });
 
 // ---------- media ----------
 export const CreateUploadRequest = z.object({

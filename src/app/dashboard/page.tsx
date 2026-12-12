@@ -14,6 +14,7 @@ import { whatsappLink } from "@/modules/messaging/whatsapp";
 import { WhatsAppIcon } from "@/modules/orders/components/checkout-bar";
 import { IncomingOrders, type OrderRow } from "@/modules/orders/components/incoming-orders";
 import { getStoreStats, listStoreOrders } from "@/modules/orders/queries";
+import { orderStage } from "@/modules/orders/schemas";
 import { ProductVisual } from "@/modules/products/components/product-visual";
 import { listMyProducts } from "@/modules/products/queries";
 import { AcceptingOrdersSwitch } from "@/modules/stores/components/accepting-orders-switch";
@@ -58,7 +59,7 @@ async function Overview() {
   const rows: OrderRow[] = orders.slice(0, 8).map((o) => ({
     id: o.id,
     code: o.short_code,
-    status: o.status,
+    status: orderStage(o),
     totalPaise: o.total_paise,
     when: timeAgo(o.created_at, now),
     customer: o.customers?.name ?? "Customer",

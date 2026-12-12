@@ -10,7 +10,7 @@ import { timeAgo } from "@/lib/time";
 import { whatsappLink } from "@/modules/messaging/whatsapp";
 import { OrdersBoard, type BoardOrder } from "@/modules/orders/components/orders-board";
 import { listStoreOrders } from "@/modules/orders/queries";
-import { ORDER_STATUSES } from "@/modules/orders/schemas";
+import { ORDER_STAGES, orderStage } from "@/modules/orders/schemas";
 import { getMyStore } from "@/modules/stores/queries";
 import { storeCategory } from "@/modules/stores/schemas";
 
@@ -34,7 +34,7 @@ async function Orders({ searchParams }: { searchParams: PageProps<"/dashboard/or
   const rows: BoardOrder[] = orders.map((o) => ({
     id: o.id,
     code: o.short_code,
-    status: o.status,
+    status: orderStage(o),
     totalPaise: o.total_paise,
     when: timeAgo(o.created_at, now),
     customer: o.customers?.name ?? "Customer",
@@ -55,7 +55,7 @@ async function Orders({ searchParams }: { searchParams: PageProps<"/dashboard/or
   const pending = rows.filter((o) => o.status === "pending");
   const pendingValue = pending.reduce((n, o) => n + o.totalPaise, 0);
   const requested = typeof sp.status === "string" ? sp.status : "";
-  const initialTab = (ORDER_STATUSES as readonly string[]).includes(requested)
+  const initialTab = (ORDER_STAGES as readonly string[]).includes(requested)
     ? (requested as OrderStatus)
     : pending.length > 0
       ? "pending"

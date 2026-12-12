@@ -9,13 +9,13 @@ export type StoreStats = {
   top_product: string | null;
 };
 
-/** Orders for the seller's store, newest first. RLS limits rows to the owner. */
+/** Orders for the seller's store, newest first. RLS limits rows to the store's members. */
 export async function listStoreOrders(storeId: string, limit = 50) {
   const supabase = await createUserClient();
   const { data, error } = await supabase
     .from("orders")
     .select(
-      "id, short_code, status, total_paise, created_at, buyer_note, customers(name, phone_e164, area, city), order_items(product_name, quantity, unit_price_paise)",
+      "id, short_code, status, payment_status, payment_method, total_paise, created_at, buyer_note, customers(name, phone_e164, area, city), order_items(product_name, quantity, unit_price_paise)",
     )
     .eq("store_id", storeId)
     .order("created_at", { ascending: false })
@@ -35,13 +35,13 @@ export async function getStoreStats(storeId: string, since?: Date): Promise<Stor
   return data as StoreStats;
 }
 
-/** One order with its customer, lines (with product photos) and payments. RLS limits it to the owner. */
+/** One order with its customer, lines (with product photos) and payments. RLS limits it to the store's members. */
 export async function getStoreOrder(storeId: string, orderId: string) {
   const supabase = await createUserClient();
   const { data, error } = await supabase
     .from("orders")
     .select(
-      "id, short_code, status, subtotal_paise, delivery_paise, total_paise, created_at, buyer_note, customer_id, customers(name, phone_e164, area, city), order_items(id, product_name, quantity, unit_price_paise, line_total_paise, products(image_paths)), payments(status, payment_url, provider, created_at)",
+      "id, short_code, status, payment_status, payment_method, subtotal_paise, delivery_paise, total_paise, created_at, buyer_note, customer_id, customers(name, phone_e164, area, city), order_items(id, product_name, quantity, unit_price_paise, line_total_paise, products(image_paths)), payments(status, payment_url, provider, created_at)",
     )
     .eq("store_id", storeId)
     .eq("id", orderId)

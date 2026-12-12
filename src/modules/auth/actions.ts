@@ -3,11 +3,12 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { publicEnv } from "@/lib/env";
 import { fail, ok, type FormState } from "@/lib/result";
+import { safeNextPath } from "@/lib/safe-next";
 import { createUserClient } from "@/lib/supabase/server";
 
 const emailSchema = z.object({
   email: z.email("Enter a valid email"),
-  next: z.string().startsWith("/").default("/dashboard"),
+  next: z.string().optional().transform(safeNextPath),
 });
 
 export async function sendMagicLink(_prev: FormState<{ email: string }>, formData: FormData) {

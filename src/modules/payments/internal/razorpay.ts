@@ -4,6 +4,8 @@ import type { CreatePaymentLinkInput, PaymentEvent, PaymentLink, PaymentProvider
 
 /**
  * Razorpay Payment Links adapter (UPI, cards, netbanking on one hosted page).
+ * Not used for store checkout on Nukkad's own keys (ADR 0004); kept for seller-owned accounts later
+ * and to settle payment links created before Stage 3.
  * Docs: https://razorpay.com/docs/api/payments/payment-links/
  * Uses fetch rather than the SDK to stay small and edge-friendly.
  */
@@ -47,7 +49,10 @@ export class RazorpayProvider implements PaymentProvider {
   parseWebhook(rawBody: string, eventIdHeader: string | null): PaymentEvent {
     const body = JSON.parse(rawBody) as {
       event: string;
-      payload?: { payment_link?: { entity?: { id: string; notes?: { order_id?: string } } } };
+      payload?: {
+        payment_link?: { entity?: { id: string; amount_paid?: number; notes?: { order_id?: string } } };
+        payment?: { entity?: { amount?: number } };
+      };
     };
     const eventId = eventIdHeader ?? `${body.event}:${body.payload?.payment_link?.entity?.id ?? "unknown"}`;
     const link = body.payload?.payment_link?.entity;
@@ -58,6 +63,7 @@ export class RazorpayProvider implements PaymentProvider {
         eventType: body.event,
         providerRef: link.id,
         orderId: link.notes?.order_id ?? null,
+        amountPaise: toPaise(link.amount_paid ?? body.payload?.payment?.entity?.amount),
       };
     }
     if ((body.event === "payment_link.expired" || body.event === "payment_link.cancelled") && link) {
@@ -71,6 +77,10 @@ export class RazorpayProvider implements PaymentProvider {
     }
     return { kind: "ignored", eventId, eventType: body.event };
   }
+}
+
+function toPaise(v: unknown): number | null {
+  return typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null;
 }
 
 /** HMAC-SHA256 of the raw body with the webhook secret, compared in constant time. */

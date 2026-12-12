@@ -47,19 +47,26 @@ export async function getPublicStore(handle: string): Promise<PublicStore | null
   };
 }
 
-/** The signed-in seller's store (one store per seller for now). */
+/**
+ * The signed-in seller's store: the first live store they are a member of (one store per seller
+ * in the UI for now). Filters by membership explicitly, so platform admins, who can read every
+ * store through RLS, still get their own store here.
+ */
 export async function getMyStore() {
   const user = await requireUser();
   const supabase = await createUserClient();
   const { data, error } = await supabase
     .from("stores")
-    .select("*")
-    .eq("owner_id", user.id)
+    .select("*, store_members!inner(role)")
+    .eq("store_members.user_id", user.id)
+    .is("deleted_at", null)
     .order("created_at")
     .limit(1)
     .maybeSingle();
   if (error) throw error;
-  return data;
+  if (!data) return null;
+  const { store_members, ...store } = data;
+  return { ...store, role: store_members[0]?.role ?? "staff" };
 }
 
 export type ShowcaseStore = {

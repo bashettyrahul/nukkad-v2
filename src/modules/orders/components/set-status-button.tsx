@@ -2,8 +2,8 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
 import { cx } from "@/lib/cx";
-import type { OrderStatus } from "@/lib/supabase/database.types";
 import { updateOrderStatus } from "../actions";
+import type { OrderAction } from "../schemas";
 
 const looks = {
   primary: "bg-brand text-white shadow-card hover:bg-brand-strong",
@@ -21,7 +21,7 @@ export function SetStatusButton({
   className,
 }: {
   orderId: string;
-  status: OrderStatus;
+  status: OrderAction;
   children: ReactNode;
   look?: keyof typeof looks;
   /** Ask before doing it (e.g. cancelling). */

@@ -281,7 +281,9 @@ describe("store memberships (Stage 3)", () => {
   it("lets staff see the store's orders but not edit the store", async () => {
     const orders = await as("authenticated", STAFF, () => db.query(`select id from public.orders`));
     expect(orders.rows.length).toBeGreaterThan(0);
-    await as("authenticated", STAFF, () => db.exec(`update public.stores set name = 'Staff Rename' where id = '${STORE_A}'`));
+    await as("authenticated", STAFF, () =>
+      db.exec(`update public.stores set name = 'Staff Rename' where id = '${STORE_A}'`),
+    );
     const s = await db.query<{ name: string }>(`select name from public.stores where id = '${STORE_A}'`);
     expect(s.rows[0].name).not.toBe("Staff Rename");
   });
@@ -289,7 +291,9 @@ describe("store memberships (Stage 3)", () => {
   it("does not let members add themselves or change roles directly", async () => {
     await expect(
       as("authenticated", SELLER_B, () =>
-        db.exec(`insert into public.store_members (store_id, user_id, role) values ('${STORE_A}', '${SELLER_B}', 'owner')`),
+        db.exec(
+          `insert into public.store_members (store_id, user_id, role) values ('${STORE_A}', '${SELLER_B}', 'owner')`,
+        ),
       ),
     ).rejects.toThrow(/permission denied/);
     await expect(
@@ -435,15 +439,17 @@ describe("payments direct to seller (V1) and order rules (V5, V10)", () => {
     await expect(
       as("service_role", null, () => db.query(order("+919833333333", "Ravi", "'upi_direct'"))),
     ).rejects.toThrow(/payment_method_unavailable/);
-    await expect(
-      as("service_role", null, () => db.query(order("+919833333333", "Ravi", "'gateway'"))),
-    ).rejects.toThrow(/payment_method_unavailable/);
+    await expect(as("service_role", null, () => db.query(order("+919833333333", "Ravi", "'gateway'")))).rejects.toThrow(
+      /payment_method_unavailable/,
+    );
   });
 
   it("lets managers set a UPI ID, and checkout then uses it", async () => {
     await expect(
       as("authenticated", SELLER_B, () =>
-        db.exec(`insert into public.store_settings (store_id, upi_vpa, accepts_upi) values ('${STORE_A}', 'x@okaxis', true)`),
+        db.exec(
+          `insert into public.store_settings (store_id, upi_vpa, accepts_upi) values ('${STORE_A}', 'x@okaxis', true)`,
+        ),
       ),
     ).rejects.toThrow(/row-level security/);
     await expect(
@@ -452,7 +458,9 @@ describe("payments direct to seller (V1) and order rules (V5, V10)", () => {
       ),
     ).rejects.toThrow(/check constraint/);
     await as("authenticated", SELLER_A, () =>
-      db.exec(`insert into public.store_settings (store_id, upi_vpa, accepts_upi) values ('${STORE_A}', 'rida@okaxis', true)`),
+      db.exec(
+        `insert into public.store_settings (store_id, upi_vpa, accepts_upi) values ('${STORE_A}', 'rida@okaxis', true)`,
+      ),
     );
     const r = await as("service_role", null, () =>
       db.query<{ r: { payment_method: string; upi_vpa: string } }>(order("+919833333333")),
@@ -470,11 +478,11 @@ describe("payments direct to seller (V1) and order rules (V5, V10)", () => {
 
   it("refuses invalid transitions and returns stock on cancel", async () => {
     await db.exec(`update public.products set stock = 5 where slug = 'dal-makhani'`);
-    const r = await as("service_role", null, () =>
-      db.query<{ r: { order_id: string } }>(order("+919844444444")),
-    );
+    const r = await as("service_role", null, () => db.query<{ r: { order_id: string } }>(order("+919844444444")));
     const id = r.rows[0].r.order_id;
-    expect((await db.query<{ stock: number }>(`select stock from public.products where slug = 'dal-makhani'`)).rows[0].stock).toBe(4);
+    expect(
+      (await db.query<{ stock: number }>(`select stock from public.products where slug = 'dal-makhani'`)).rows[0].stock,
+    ).toBe(4);
     await expect(
       as("authenticated", SELLER_A, () => db.exec(`select public.set_order_status('${id}', 'fulfilled')`)),
     ).rejects.toThrow(/invalid_transition/);
@@ -482,7 +490,9 @@ describe("payments direct to seller (V1) and order rules (V5, V10)", () => {
       as("authenticated", SELLER_A, () => db.exec(`select public.set_order_status('${id}', 'paid')`)),
     ).rejects.toThrow(/invalid_transition/);
     await as("authenticated", SELLER_A, () => db.exec(`select public.set_order_status('${id}', 'cancelled')`));
-    expect((await db.query<{ stock: number }>(`select stock from public.products where slug = 'dal-makhani'`)).rows[0].stock).toBe(5);
+    expect(
+      (await db.query<{ stock: number }>(`select stock from public.products where slug = 'dal-makhani'`)).rows[0].stock,
+    ).toBe(5);
     await expect(
       as("authenticated", SELLER_A, () => db.exec(`select public.mark_order_paid('${id}')`)),
     ).rejects.toThrow(/invalid_transition/);
@@ -490,9 +500,7 @@ describe("payments direct to seller (V1) and order rules (V5, V10)", () => {
   });
 
   it("lets members mark UPI/COD orders paid, with an audit row", async () => {
-    const r = await as("service_role", null, () =>
-      db.query<{ r: { order_id: string } }>(order("+919855555555")),
-    );
+    const r = await as("service_role", null, () => db.query<{ r: { order_id: string } }>(order("+919855555555")));
     const id = r.rows[0].r.order_id;
     await expect(
       as("authenticated", SELLER_B, () => db.exec(`select public.mark_order_paid('${id}')`)),
@@ -501,7 +509,9 @@ describe("payments direct to seller (V1) and order rules (V5, V10)", () => {
     const o = await db.query<{ payment_status: string }>(`select payment_status from public.orders where id = '${id}'`);
     expect(o.rows[0].payment_status).toBe("paid");
     const a = await as("authenticated", SELLER_A, () =>
-      db.query<{ actor_id: string }>(`select actor_id from public.audit_logs where action = 'order.mark_paid' and target_id = '${id}'`),
+      db.query<{ actor_id: string }>(
+        `select actor_id from public.audit_logs where action = 'order.mark_paid' and target_id = '${id}'`,
+      ),
     );
     expect(a.rows).toEqual([{ actor_id: SELLER_A }]);
   });
@@ -525,9 +535,13 @@ describe("gateway webhooks (V2, V3)", () => {
 
   it("refuses a paid event whose amount does not match", async () => {
     await expect(
-      as("service_role", null, () => db.query(`select public.apply_gateway_payment('razorpay', '${ref}', 'paid', 100)`)),
+      as("service_role", null, () =>
+        db.query(`select public.apply_gateway_payment('razorpay', '${ref}', 'paid', 100)`),
+      ),
     ).rejects.toThrow(/amount_mismatch/);
-    const o = await db.query<{ payment_status: string }>(`select payment_status from public.orders where id = '${ORDER_A}'`);
+    const o = await db.query<{ payment_status: string }>(
+      `select payment_status from public.orders where id = '${ORDER_A}'`,
+    );
     expect(o.rows[0].payment_status).toBe("unpaid");
   });
 
@@ -570,8 +584,8 @@ describe("rate limits and idempotency keys (V4)", () => {
         else expect(r.rows, `${role} ${t}`).toHaveLength(0);
       }
     }
-    await expect(
-      as("anon", null, () => db.query(`select public.rate_limit_hit('x', 1, 60)`)),
-    ).rejects.toThrow(/permission denied/);
+    await expect(as("anon", null, () => db.query(`select public.rate_limit_hit('x', 1, 60)`))).rejects.toThrow(
+      /permission denied/,
+    );
   });
 });
