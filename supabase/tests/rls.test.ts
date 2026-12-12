@@ -13,6 +13,7 @@ const SELLER_A = "00000000-0000-4000-8000-000000000001"; // owns ridaskitchen (s
 const SELLER_B = "00000000-0000-4000-8000-000000000002";
 const ADMIN = "00000000-0000-4000-8000-000000000009";
 const STORE_A = "00000000-0000-4000-8000-0000000000a1";
+const ORDER_A = "00000000-0000-4000-8000-0000000000d1";
 
 let db: PGlite;
 
@@ -116,18 +117,30 @@ describe("sellers", () => {
     expect(buyers.rows).toHaveLength(0);
   });
 
-  it("can change order status but not the amount", async () => {
-    await as("authenticated", SELLER_A, () => db.exec(`update public.orders set status = 'confirmed'`));
-    const r = await db.query<{ status: string }>(`select status from public.orders`);
-    expect(r.rows[0].status).toBe("confirmed");
+  it("cannot write order status or amounts directly (V5)", async () => {
+    await expect(
+      as("authenticated", SELLER_A, () => db.exec(`update public.orders set status = 'confirmed'`)),
+    ).rejects.toThrow(/permission denied/);
     await expect(
       as("authenticated", SELLER_A, () => db.exec(`update public.orders set subtotal_paise = 1`)),
     ).rejects.toThrow(/permission denied/);
   });
 
+  it("move orders forward through set_order_status()", async () => {
+    await as("authenticated", SELLER_A, () => db.exec(`select public.set_order_status('${ORDER_A}', 'confirmed')`));
+    const r = await db.query<{ status: string }>(`select status from public.orders where id = '${ORDER_A}'`);
+    expect(r.rows[0].status).toBe("confirmed");
+    const h = await db.query<{ to_status: string; actor_id: string }>(
+      `select to_status, actor_id from public.order_status_history where order_id = '${ORDER_A}'`,
+    );
+    expect(h.rows).toEqual([{ to_status: "confirmed", actor_id: SELLER_A }]);
+  });
+
   it("cannot change another seller's order", async () => {
-    await as("authenticated", SELLER_B, () => db.exec(`update public.orders set status = 'cancelled'`));
-    const r = await db.query<{ status: string }>(`select status from public.orders`);
+    await expect(
+      as("authenticated", SELLER_B, () => db.exec(`select public.set_order_status('${ORDER_A}', 'cancelled')`)),
+    ).rejects.toThrow(/order_not_found/);
+    const r = await db.query<{ status: string }>(`select status from public.orders where id = '${ORDER_A}'`);
     expect(r.rows[0].status).toBe("confirmed");
   });
 
@@ -243,6 +256,322 @@ describe("platform admin", () => {
       as("authenticated", SELLER_A, () =>
         db.exec(`insert into public.user_roles (user_id, role) values ('${SELLER_A}', 'admin')`),
       ),
+    ).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe("store memberships (Stage 3)", () => {
+  const STAFF = "00000000-0000-4000-8000-000000000003";
+
+  beforeAll(async () => {
+    await db.exec(`
+      insert into auth.users (id, email) values ('${STAFF}', 'staff@test.local');
+      insert into public.store_members (store_id, user_id, role) values ('${STORE_A}', '${STAFF}', 'staff');
+    `);
+  });
+
+  it("gives every existing and new store an owner member", async () => {
+    const r = await db.query<{ n: number }>(
+      `select count(*)::int as n from public.stores s
+       where not exists (select 1 from public.store_members m where m.store_id = s.id and m.role = 'owner')`,
+    );
+    expect(r.rows[0].n).toBe(0);
+  });
+
+  it("lets staff see the store's orders but not edit the store", async () => {
+    const orders = await as("authenticated", STAFF, () => db.query(`select id from public.orders`));
+    expect(orders.rows.length).toBeGreaterThan(0);
+    await as("authenticated", STAFF, () => db.exec(`update public.stores set name = 'Staff Rename' where id = '${STORE_A}'`));
+    const s = await db.query<{ name: string }>(`select name from public.stores where id = '${STORE_A}'`);
+    expect(s.rows[0].name).not.toBe("Staff Rename");
+  });
+
+  it("does not let members add themselves or change roles directly", async () => {
+    await expect(
+      as("authenticated", SELLER_B, () =>
+        db.exec(`insert into public.store_members (store_id, user_id, role) values ('${STORE_A}', '${SELLER_B}', 'owner')`),
+      ),
+    ).rejects.toThrow(/permission denied/);
+    await expect(
+      as("authenticated", STAFF, () =>
+        db.exec(`update public.store_members set role = 'owner' where user_id = '${STAFF}'`),
+      ),
+    ).rejects.toThrow(/permission denied/);
+  });
+
+  it("lets only owners change roles, and keeps the last owner", async () => {
+    await expect(
+      as("authenticated", STAFF, () =>
+        db.exec(`select public.set_store_member_role('${STORE_A}', '${STAFF}', 'owner')`),
+      ),
+    ).rejects.toThrow(/forbidden/);
+    await as("authenticated", SELLER_A, () =>
+      db.exec(`select public.set_store_member_role('${STORE_A}', '${STAFF}', 'manager')`),
+    );
+    await expect(
+      as("authenticated", SELLER_A, () =>
+        db.exec(`select public.set_store_member_role('${STORE_A}', '${SELLER_A}', 'staff')`),
+      ),
+    ).rejects.toThrow(/last_owner/);
+    await expect(
+      as("authenticated", SELLER_A, () => db.exec(`select public.remove_store_member('${STORE_A}', '${SELLER_A}')`)),
+    ).rejects.toThrow(/last_owner/);
+    const audit = await as("authenticated", SELLER_A, () =>
+      db.query<{ action: string }>(`select action from public.audit_logs where action like 'member.%'`),
+    );
+    expect(audit.rows.map((r) => r.action)).toEqual(["member.role_change"]);
+  });
+
+  it("lets a manager edit the store and a member leave", async () => {
+    await as("authenticated", STAFF, () =>
+      db.exec(`update public.stores set tagline = 'Edited by manager' where id = '${STORE_A}'`),
+    );
+    const s = await db.query<{ tagline: string }>(`select tagline from public.stores where id = '${STORE_A}'`);
+    expect(s.rows[0].tagline).toBe("Edited by manager");
+    await as("authenticated", STAFF, () => db.exec(`select public.remove_store_member('${STORE_A}', '${STAFF}')`));
+    const orders = await as("authenticated", STAFF, () => db.query(`select id from public.orders`));
+    expect(orders.rows).toHaveLength(0);
+  });
+
+  it("keeps the audit log readable by owners only and closed to writes", async () => {
+    const other = await as("authenticated", SELLER_B, () => db.query(`select id from public.audit_logs`));
+    expect(other.rows).toHaveLength(0);
+    await expect(
+      as("authenticated", SELLER_A, () =>
+        db.exec(`insert into public.audit_logs (action, target_type) values ('fake', 'x')`),
+      ),
+    ).rejects.toThrow(/permission denied/);
+    await expect(
+      as("authenticated", SELLER_A, () => db.exec(`select public.audit('fake', 'x', null)`)),
+    ).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe("public reads (V7) and soft delete (V6)", () => {
+  it("does not show owner_id to anonymous visitors", async () => {
+    await expect(as("anon", null, () => db.query(`select owner_id from public.stores`))).rejects.toThrow(
+      /permission denied/,
+    );
+    const r = await as("anon", null, () => db.query<{ handle: string }>(`select id, handle, name from public.stores`));
+    expect(r.rows.map((x) => x.handle)).toEqual(["ridaskitchen"]);
+  });
+
+  it("hides soft-deleted products from buyers and checkout", async () => {
+    const id = (await db.query<{ id: string }>(`select id from public.products where slug = 'paneer-butter-masala'`))
+      .rows[0].id;
+    await as("authenticated", SELLER_A, () =>
+      db.exec(`update public.products set deleted_at = now() where id = '${id}'`),
+    );
+    const visible = await as("anon", null, () => db.query(`select id from public.products where id = '${id}'`));
+    expect(visible.rows).toHaveLength(0);
+    await expect(
+      as("service_role", null, () =>
+        db.query(`select public.place_order('ridaskitchen',
+          jsonb_build_array(jsonb_build_object('product_id', '${id}', 'quantity', 1)),
+          jsonb_build_object('name', 'Ravi', 'phone_e164', '+919822222222'))`),
+      ),
+    ).rejects.toThrow(/product_unavailable/);
+    await expect(
+      as("authenticated", SELLER_A, () => db.exec(`delete from public.products where id = '${id}'`)),
+    ).rejects.toThrow(/permission denied/);
+  });
+
+  it("never hard-deletes stores; owners soft-delete and free the handle", async () => {
+    const STORE_TMP = "00000000-0000-4000-8000-0000000000a9";
+    await db.exec(`insert into public.stores (id, owner_id, handle, name, category, city, whatsapp_e164)
+                   values ('${STORE_TMP}', '${SELLER_B}', 'closing-shop', 'Closing Shop', 'other', 'Pune', '+919000000002')`);
+    await expect(
+      as("authenticated", SELLER_B, () => db.exec(`delete from public.stores where id = '${STORE_TMP}'`)),
+    ).rejects.toThrow(/permission denied/);
+    await expect(
+      as("authenticated", SELLER_A, () => db.exec(`select public.soft_delete_store('${STORE_TMP}')`)),
+    ).rejects.toThrow(/store_not_found/);
+    await as("authenticated", SELLER_B, () => db.exec(`select public.soft_delete_store('${STORE_TMP}')`));
+    const row = await db.query<{ handle: string; deleted: boolean }>(
+      `select handle, deleted_at is not null as deleted from public.stores where id = '${STORE_TMP}'`,
+    );
+    expect(row.rows[0].deleted).toBe(true);
+    expect(row.rows[0].handle).toMatch(/^deleted-/);
+    const anon = await as("anon", null, () => db.query(`select id from public.stores where id = '${STORE_TMP}'`));
+    expect(anon.rows).toHaveLength(0);
+    const owner = await as("authenticated", SELLER_B, () =>
+      db.query(`select id from public.stores where id = '${STORE_TMP}'`),
+    );
+    expect(owner.rows).toHaveLength(0);
+    const redirects = await db.query(`select * from public.handle_redirects where store_id = '${STORE_TMP}'`);
+    expect(redirects.rows).toHaveLength(0);
+  });
+
+  it("keeps old handles working after a rename", async () => {
+    await as("authenticated", SELLER_A, () =>
+      db.exec(`update public.stores set handle = 'ridas-kitchen' where id = '${STORE_A}'`),
+    );
+    const r = await as("anon", null, () =>
+      db.query<{ store_id: string }>(`select store_id from public.handle_redirects where old_handle = 'ridaskitchen'`),
+    );
+    expect(r.rows[0].store_id).toBe(STORE_A);
+    await as("authenticated", SELLER_A, () =>
+      db.exec(`update public.stores set handle = 'ridaskitchen' where id = '${STORE_A}'`),
+    );
+    const back = await db.query(`select * from public.handle_redirects where old_handle = 'ridaskitchen'`);
+    expect(back.rows).toHaveLength(0);
+  });
+});
+
+describe("payments direct to seller (V1) and order rules (V5, V10)", () => {
+  const dal = `(select id from public.products where slug = 'dal-makhani')`;
+  const order = (phone: string, name = "Ravi", method = "null") => `
+    select public.place_order('ridaskitchen',
+      jsonb_build_array(jsonb_build_object('product_id', ${dal}, 'quantity', 1)),
+      jsonb_build_object('name', '${name}', 'phone_e164', '${phone}', 'area', 'Baner'),
+      null, 'whatsapp', ${method}) as r`;
+
+  it("defaults to cash on delivery when the store has no UPI ID", async () => {
+    const r = await as("service_role", null, () =>
+      db.query<{ r: { payment_method: string; upi_vpa: string | null } }>(order("+919833333333")),
+    );
+    expect(r.rows[0].r.payment_method).toBe("cod");
+    expect(r.rows[0].r.upi_vpa).toBeNull();
+    await expect(
+      as("service_role", null, () => db.query(order("+919833333333", "Ravi", "'upi_direct'"))),
+    ).rejects.toThrow(/payment_method_unavailable/);
+    await expect(
+      as("service_role", null, () => db.query(order("+919833333333", "Ravi", "'gateway'"))),
+    ).rejects.toThrow(/payment_method_unavailable/);
+  });
+
+  it("lets managers set a UPI ID, and checkout then uses it", async () => {
+    await expect(
+      as("authenticated", SELLER_B, () =>
+        db.exec(`insert into public.store_settings (store_id, upi_vpa, accepts_upi) values ('${STORE_A}', 'x@okaxis', true)`),
+      ),
+    ).rejects.toThrow(/row-level security/);
+    await expect(
+      as("authenticated", SELLER_A, () =>
+        db.exec(`insert into public.store_settings (store_id, accepts_upi) values ('${STORE_A}', true)`),
+      ),
+    ).rejects.toThrow(/check constraint/);
+    await as("authenticated", SELLER_A, () =>
+      db.exec(`insert into public.store_settings (store_id, upi_vpa, accepts_upi) values ('${STORE_A}', 'rida@okaxis', true)`),
+    );
+    const r = await as("service_role", null, () =>
+      db.query<{ r: { payment_method: string; upi_vpa: string } }>(order("+919833333333")),
+    );
+    expect(r.rows[0].r).toMatchObject({ payment_method: "upi_direct", upi_vpa: "rida@okaxis" });
+  });
+
+  it("does not let a repeat phone number rename an existing customer (V10)", async () => {
+    await as("service_role", null, () => db.query(order("+919833333333", "Someone Else")));
+    const c = await db.query<{ name: string; area: string }>(
+      `select name, area from public.customers where phone_e164 = '+919833333333'`,
+    );
+    expect(c.rows[0]).toEqual({ name: "Ravi", area: "Baner" });
+  });
+
+  it("refuses invalid transitions and returns stock on cancel", async () => {
+    await db.exec(`update public.products set stock = 5 where slug = 'dal-makhani'`);
+    const r = await as("service_role", null, () =>
+      db.query<{ r: { order_id: string } }>(order("+919844444444")),
+    );
+    const id = r.rows[0].r.order_id;
+    expect((await db.query<{ stock: number }>(`select stock from public.products where slug = 'dal-makhani'`)).rows[0].stock).toBe(4);
+    await expect(
+      as("authenticated", SELLER_A, () => db.exec(`select public.set_order_status('${id}', 'fulfilled')`)),
+    ).rejects.toThrow(/invalid_transition/);
+    await expect(
+      as("authenticated", SELLER_A, () => db.exec(`select public.set_order_status('${id}', 'paid')`)),
+    ).rejects.toThrow(/invalid_transition/);
+    await as("authenticated", SELLER_A, () => db.exec(`select public.set_order_status('${id}', 'cancelled')`));
+    expect((await db.query<{ stock: number }>(`select stock from public.products where slug = 'dal-makhani'`)).rows[0].stock).toBe(5);
+    await expect(
+      as("authenticated", SELLER_A, () => db.exec(`select public.mark_order_paid('${id}')`)),
+    ).rejects.toThrow(/invalid_transition/);
+    await db.exec(`update public.products set stock = null where slug = 'dal-makhani'`);
+  });
+
+  it("lets members mark UPI/COD orders paid, with an audit row", async () => {
+    const r = await as("service_role", null, () =>
+      db.query<{ r: { order_id: string } }>(order("+919855555555")),
+    );
+    const id = r.rows[0].r.order_id;
+    await expect(
+      as("authenticated", SELLER_B, () => db.exec(`select public.mark_order_paid('${id}')`)),
+    ).rejects.toThrow(/order_not_found/);
+    await as("authenticated", SELLER_A, () => db.exec(`select public.mark_order_paid('${id}', 'got it on GPay')`));
+    const o = await db.query<{ payment_status: string }>(`select payment_status from public.orders where id = '${id}'`);
+    expect(o.rows[0].payment_status).toBe("paid");
+    const a = await as("authenticated", SELLER_A, () =>
+      db.query<{ actor_id: string }>(`select actor_id from public.audit_logs where action = 'order.mark_paid' and target_id = '${id}'`),
+    );
+    expect(a.rows).toEqual([{ actor_id: SELLER_A }]);
+  });
+});
+
+describe("gateway webhooks (V2, V3)", () => {
+  const ref = "plink_test_1";
+
+  beforeAll(async () => {
+    await db.exec(`insert into public.payments (order_id, provider, provider_ref, amount_paise)
+                   values ('${ORDER_A}', 'razorpay', '${ref}', 40000)`);
+  });
+
+  it("is service-role only", async () => {
+    await expect(
+      as("authenticated", SELLER_A, () =>
+        db.query(`select public.apply_gateway_payment('razorpay', '${ref}', 'paid', 40000)`),
+      ),
+    ).rejects.toThrow(/permission denied/);
+  });
+
+  it("refuses a paid event whose amount does not match", async () => {
+    await expect(
+      as("service_role", null, () => db.query(`select public.apply_gateway_payment('razorpay', '${ref}', 'paid', 100)`)),
+    ).rejects.toThrow(/amount_mismatch/);
+    const o = await db.query<{ payment_status: string }>(`select payment_status from public.orders where id = '${ORDER_A}'`);
+    expect(o.rows[0].payment_status).toBe("unpaid");
+  });
+
+  it("marks the order paid once, and ignores unknown links", async () => {
+    for (let i = 0; i < 2; i++) {
+      const r = await as("service_role", null, () =>
+        db.query<{ id: string }>(`select public.apply_gateway_payment('razorpay', '${ref}', 'paid', 40000) as id`),
+      );
+      expect(r.rows[0].id).toBe(ORDER_A);
+    }
+    const o = await db.query<{ payment_status: string; payment_method: string }>(
+      `select payment_status, payment_method from public.orders where id = '${ORDER_A}'`,
+    );
+    expect(o.rows[0]).toEqual({ payment_status: "paid", payment_method: "gateway" });
+    const a = await db.query(`select id from public.audit_logs where action = 'order.gateway_paid'`);
+    expect(a.rows).toHaveLength(1);
+    const unknown = await as("service_role", null, () =>
+      db.query<{ id: string | null }>(`select public.apply_gateway_payment('razorpay', 'nope', 'paid', 1) as id`),
+    );
+    expect(unknown.rows[0].id).toBeNull();
+  });
+});
+
+describe("rate limits and idempotency keys (V4)", () => {
+  it("allows up to the limit per window, then refuses", async () => {
+    const hit = () =>
+      as("service_role", null, () =>
+        db.query<{ ok: boolean }>(`select public.rate_limit_hit('checkout:test', 2, 60) as ok`),
+      );
+    expect((await hit()).rows[0].ok).toBe(true);
+    expect((await hit()).rows[0].ok).toBe(true);
+    expect((await hit()).rows[0].ok).toBe(false);
+  });
+
+  it("keeps rate limits, idempotency keys and the outbox away from browsers", async () => {
+    for (const t of ["rate_limits", "idempotency_keys", "domain_events", "platform_settings"]) {
+      for (const role of ["anon", "authenticated"] as const) {
+        const r = await as(role, SELLER_A, () => db.query(`select * from public.${t}`)).catch((e: Error) => e);
+        if (r instanceof Error) expect(r.message, `${role} ${t}`).toMatch(/permission denied/);
+        else expect(r.rows, `${role} ${t}`).toHaveLength(0);
+      }
+    }
+    await expect(
+      as("anon", null, () => db.query(`select public.rate_limit_hit('x', 1, 60)`)),
     ).rejects.toThrow(/permission denied/);
   });
 });
