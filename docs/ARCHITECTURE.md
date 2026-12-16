@@ -113,8 +113,12 @@ Planned: `ai` (listing generation), `media` (uploads), `analytics`, `admin`.
 
 ## 5. Rendering and caching (Next.js 16)
 
-- **Public pages** (`/[handle]`, `/[handle]/p/[slug]`) render a static shell; catalogue data comes
-  from `'use cache'` functions tagged `store:<handle>` with `cacheLife('hours')`.
+- **Public pages** (`/[handle]`, `/[handle]/p/[slug]`) are ISR pages: `generateStaticParams` prerenders the
+  showcase stores, and every other store or product page is stored as a static page after its first visit.
+  Catalogue data comes from `'use cache'` functions tagged `store:<handle>` with `cacheLife('hours')`.
+  Without `generateStaticParams` these routes render on every request and, on serverless, the in-memory
+  `'use cache'` rarely hits, so each view would query Postgres. Keep it.
+- **Public lookups validate the handle first** (`isStoreHandle`): junk URLs cost no query and no cache entry.
 - **Every seller write** calls `updateTag(storeTag(handle))`, so buyers see changes immediately.
 - **Anything reading cookies** (session, dashboard) sits inside `<Suspense>`. Reading cookies
   outside a boundary is a build error with Cache Components.
@@ -142,6 +146,7 @@ Planned: `ai` (listing generation), `media` (uploads), `analytics`, `admin`.
 | Need automatic order messages              | WhatsApp Cloud API `Messenger` adapter                                         | `modules/messaging`           |
 | Slow side effects in requests              | `domain_events` outbox table + queue worker (Inngest / Supabase Queues)        | `modules/*/service.ts`        |
 | Read load on Postgres                      | Supabase read replica; public reads already cached at the edge                 | `lib/supabase/public.ts`      |
+| Dashboard reads dominate Postgres load     | `'use cache: remote'` (shared cache handler) for per-store dashboard queries   | `modules/*/queries.ts`        |
 | Discovery and search                       | Postgres full-text first, then Typesense/Meilisearch                           | new `search` module           |
 | Native seller app                          | React Native + Expo app calling `/api/v1` (ADR 0005, seller-only per ADR 0010) | reuses `modules/*/service.ts` |
 | A module needs its own scaling             | Extract it behind its existing public functions                                | module boundary               |

@@ -7,7 +7,7 @@ import { AddToCartButton } from "@/modules/orders/components/add-to-cart-button"
 import { CartProvider } from "@/modules/orders/components/cart";
 import { CheckoutBar } from "@/modules/orders/components/checkout-bar";
 import { ProductVisual } from "@/modules/products/components/product-visual";
-import { getPublicProduct } from "@/modules/products/queries";
+import { getPublicProduct, listPrerenderProducts } from "@/modules/products/queries";
 import { StoreBackLink } from "@/modules/stores/components/store-header";
 import { getPublicStore } from "@/modules/stores/queries";
 import { storeCategory } from "@/modules/stores/schemas";
@@ -20,6 +20,14 @@ async function load(params: Props["params"]) {
   if (!store) return null;
   const product = await getPublicProduct(store.id, store.handle, slug);
   return product ? { store, product } : null;
+}
+
+/**
+ * One product per prerendered store; the rest are cached after their first visit (see the store
+ * page). Lists both params: the store page's generateStaticParams does not reach this segment.
+ */
+export async function generateStaticParams() {
+  return listPrerenderProducts();
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {

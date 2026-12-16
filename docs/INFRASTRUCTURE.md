@@ -12,6 +12,27 @@
 | Payments                | Razorpay                                     | Subscriptions for Nukkad; seller-owned accounts later         |
 | Messaging               | `wa.me` links; WhatsApp Cloud API in Stage 7 |                                                               |
 
+## Capacity (target: 100,000 requests per minute)
+
+100,000 requests a minute is about 1,700 a second. Nearly all of it is buyers opening store and product
+links, which are cached pages, so that load never reaches Postgres.
+
+| Layer          | What handles the load                                                                |
+| -------------- | ------------------------------------------------------------------------------------ |
+| Load balancing | Vercel's edge network routes and spreads requests; functions scale out automatically |
+| Store pages    | ISR + CDN (`s-maxage=3600, stale-while-revalidate`); seller edits invalidate by tag  |
+| Postgres       | Reached by checkout, dashboards and the API only; PostgREST pools connections (HTTP) |
+| Abuse          | Per-IP and per-store checkout limits, per-user API write limits (`modules/platform`) |
+| Table growth   | `purge_expired_platform_rows()` every 15 minutes via `pg_cron`                       |
+
+Measured on a laptop (Dec 2026, `next start`, one Node process, local Supabase): 20,000 store and product
+page requests at 200 concurrent finished at about 2,000 per second (p99 127 ms) with zero Postgres reads.
+In production most of these are served by the CDN without reaching a function.
+
+**Sharding is not needed at this scale.** One Supabase Postgres handles thousands of simple writes a second;
+checkout is a single `place_order()` call. Revisit only if writes, not reads, outgrow the largest compute
+size: first a read replica for dashboards, then splitting by `store_id` (every table already carries it).
+
 ## Environments
 
 |            | Local                         | Staging               | Production                       |

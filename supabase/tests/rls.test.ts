@@ -588,4 +588,27 @@ describe("rate limits and idempotency keys (V4)", () => {
       /permission denied/,
     );
   });
+
+  it("purges expired rate-limit windows and idempotency keys, and nothing newer", async () => {
+    await db.exec(`
+      insert into public.rate_limits (key, window_start, hits) values
+        ('purge:old', now() - interval '2 days', 1), ('purge:new', now(), 1);
+      insert into public.idempotency_keys (scope, key, request_hash, created_at) values
+        ('purge', 'old-key-1', 'h', now() - interval '25 hours'), ('purge', 'new-key-1', 'h', now());
+    `);
+    const r = await as("service_role", null, () =>
+      db.query<{ n: { rate_limits: number; idempotency_keys: number } }>(
+        `select public.purge_expired_platform_rows() as n`,
+      ),
+    );
+    expect(r.rows[0].n).toEqual({ rate_limits: 1, idempotency_keys: 1 });
+    const left = await db.query<{ key: string }>(
+      `select key from public.rate_limits where key like 'purge:%'
+       union all select key from public.idempotency_keys where scope = 'purge' order by 1`,
+    );
+    expect(left.rows.map((x) => x.key)).toEqual(["new-key-1", "purge:new"]);
+    await expect(as("anon", null, () => db.query(`select public.purge_expired_platform_rows()`))).rejects.toThrow(
+      /permission denied/,
+    );
+  });
 });

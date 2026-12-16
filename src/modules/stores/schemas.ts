@@ -42,11 +42,25 @@ export const RESERVED_HANDLES = new Set([
   "_next",
 ]);
 
+const HANDLE_PATTERN = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/;
+
+/**
+ * True when `value` could be a store's handle as stored (lowercase, valid characters, not reserved).
+ * Public routes check this before touching the database, so junk URLs from bots and scanners
+ * cost no query and no cache entry.
+ */
+export function isStoreHandle(value: unknown): value is string {
+  return typeof value === "string" && HANDLE_PATTERN.test(value) && !RESERVED_HANDLES.has(value);
+}
+
+/** Never a real handle (fails `isStoreHandle`); lets the build prerender the store routes' shell offline. */
+export const SHELL_HANDLE = "__shell";
+
 export const handleSchema = z
   .string()
   .trim()
   .toLowerCase()
-  .regex(/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/, "3–30 characters: letters, numbers and hyphens")
+  .regex(HANDLE_PATTERN, "3–30 characters: letters, numbers and hyphens")
   .refine((h) => !RESERVED_HANDLES.has(h), "This handle is reserved");
 
 export const whatsappSchema = z.string().transform((v, ctx) => {

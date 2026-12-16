@@ -8,8 +8,16 @@ import { CheckoutBar, CheckoutPanel } from "@/modules/orders/components/checkout
 import { Catalog } from "@/modules/products/components/catalog";
 import { getPublicCatalog } from "@/modules/products/queries";
 import { StoreHero, StoreTopBar } from "@/modules/stores/components/store-header";
-import { getPublicStore } from "@/modules/stores/queries";
+import { getPublicStore, listPrerenderHandles } from "@/modules/stores/queries";
 import { storeCategory } from "@/modules/stores/schemas";
+
+/**
+ * Prerender the showcase stores; every other store is cached after its first visit (ISR), so a
+ * store page is a cache hit rather than a database query. Seller edits call updateTag(storeTag).
+ */
+export async function generateStaticParams() {
+  return (await listPrerenderHandles()).map((handle) => ({ handle }));
+}
 
 export async function generateMetadata({ params }: PageProps<"/[handle]">): Promise<Metadata> {
   const { handle } = await params;

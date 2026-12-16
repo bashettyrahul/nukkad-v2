@@ -2,6 +2,8 @@ import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
 import { createPublicClient } from "@/lib/supabase/public";
 import { createUserClient } from "@/lib/supabase/server";
+import { getPublicStore, listPrerenderHandles } from "@/modules/stores/queries";
+import { SHELL_HANDLE } from "@/modules/stores/schemas";
 import { storeTag } from "@/modules/stores/tags";
 
 export type PublicProduct = {
@@ -86,4 +88,20 @@ export async function listMyProducts(storeId: string) {
     .order("created_at");
   if (error) throw error;
   return data;
+}
+
+/**
+ * `{ handle, slug }` pairs to prerender for `/[handle]/p/[slug]`: the first visible product of each
+ * prerendered store. Never empty (the list must not be), so it falls back to placeholders offline.
+ */
+export async function listPrerenderProducts(): Promise<{ handle: string; slug: string }[]> {
+  const pairs = await Promise.all(
+    (await listPrerenderHandles()).map(async (handle) => {
+      const store = await getPublicStore(handle);
+      const first = store ? (await getPublicCatalog(store.id, store.handle))[0] : undefined;
+      return first ? { handle, slug: first.slug } : null;
+    }),
+  );
+  const found = pairs.filter((p) => p !== null);
+  return found.length > 0 ? found : [{ handle: SHELL_HANDLE, slug: SHELL_HANDLE }];
 }

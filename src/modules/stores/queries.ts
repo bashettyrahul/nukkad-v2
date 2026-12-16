@@ -3,6 +3,7 @@ import { cacheLife, cacheTag } from "next/cache";
 import { createPublicClient } from "@/lib/supabase/public";
 import { createUserClient } from "@/lib/supabase/server";
 import { requireUser } from "@/modules/auth/dal";
+import { isStoreHandle, SHELL_HANDLE } from "./schemas";
 import { storeDirectoryTag, storeTag } from "./tags";
 
 export type PublicStore = {
@@ -19,8 +20,15 @@ export type PublicStore = {
   isAcceptingOrders: boolean;
 };
 
-/** Public store profile. Cached; invalidated by `storeTag(handle)`. */
+/**
+ * Public store profile. Cached; invalidated by `storeTag(handle)`.
+ * Strings that cannot be a handle return null without a query or a cache entry.
+ */
 export async function getPublicStore(handle: string): Promise<PublicStore | null> {
+  return isStoreHandle(handle) ? getPublicStoreCached(handle) : null;
+}
+
+async function getPublicStoreCached(handle: string): Promise<PublicStore | null> {
   "use cache";
   cacheTag(storeTag(handle));
   cacheLife("hours");
@@ -102,4 +110,14 @@ export async function listShowcaseStores(limit = 8): Promise<ShowcaseStore[]> {
     console.error("listShowcaseStores failed", err);
     return [];
   }
+}
+
+/**
+ * Handles to prerender at build time for `/[handle]` (`generateStaticParams`). Other stores are
+ * rendered on their first visit and then served from the cache like these (ISR). Falls back to a
+ * placeholder handle when the database is unreachable (CI), because the list must not be empty.
+ */
+export async function listPrerenderHandles(): Promise<string[]> {
+  const handles = (await listShowcaseStores()).map((s) => s.handle);
+  return handles.length > 0 ? handles : [SHELL_HANDLE];
 }
